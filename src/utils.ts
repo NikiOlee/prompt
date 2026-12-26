@@ -89,3 +89,29 @@ export function downloadMarkdownFile(title: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
+const SYNTHETIC_DOMAIN = 'ironsky.local';
+const PLAIN_LOGIN_RE = /^[a-zA-Z0-9_-]{3,32}$/;
+const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeLoginToEmail(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.includes('@')) {
+    return BASIC_EMAIL_RE.test(trimmed) ? trimmed : null;
+  }
+  if (PLAIN_LOGIN_RE.test(trimmed)) {
+    return `${trimmed}@${SYNTHETIC_DOMAIN}`;
+  }
+  return null;
+}
+
+export function formatAccountIdentifier(email: string): string {
+  if (!email) return '';
+  const suffix = `@${SYNTHETIC_DOMAIN}`;
+  if (email.toLowerCase().endsWith(suffix)) {
+    return `@${email.slice(0, -suffix.length)}`;
+  }
+  return email;
+}
+
+

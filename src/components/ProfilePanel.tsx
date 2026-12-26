@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { t } from '../i18n';
 import { LIMITS, type Locale, type UserProfile } from '../types';
-import { getRoleKey } from '../utils';
+import { formatAccountIdentifier, getRoleKey } from '../utils';
 
 interface ProfilePanelProps {
   locale: Locale;
@@ -64,7 +64,9 @@ export function ProfilePanel({
           </div>
           <div>
             <div className="text-xs text-[#9AA3AE] mb-1">{t('profileEmailLabel', locale)}</div>
-            <div className="text-xs font-mono text-[#D8DEE9] break-all">{email || '—'}</div>
+            <div className="text-xs font-mono text-[#D8DEE9] break-all">
+              {email ? formatAccountIdentifier(email) : '—'}
+            </div>
           </div>
         </div>
 

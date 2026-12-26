@@ -12,8 +12,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
+    // Strictly verified email (mandatory for Chief email claim check)
+    function isVerifiedEmail() {
       return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Standard authenticated account: verified email (Google) or Firebase password login
+    function isVerified() {
+      return isVerifiedEmail() || (
+        isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'password'
+      );
     }
 
     function isOwner(userId) {
@@ -32,9 +41,9 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Bootstrapped Chief (Admin) verified email check
+    // Bootstrapped Chief (Admin) strictly requires verified Google email
     function isChiefEmail() {
-      return isVerified() && request.auth.token.email == 'nikitakorch08@gmail.com';
+      return isVerifiedEmail() && request.auth.token.email == 'nikitakorch08@gmail.com';
     }
 
     function userDocPath(uid) {

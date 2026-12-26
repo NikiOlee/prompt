@@ -1,7 +1,7 @@
 import { UserCheck, UserMinus } from 'lucide-react';
 import { t } from '../i18n';
 import type { Locale, UserProfile, UserRole } from '../types';
-import { formatDateShort, getRoleKey } from '../utils';
+import { formatAccountIdentifier, formatDateShort, getRoleKey } from '../utils';
 
 interface TeamPanelProps {
   locale: Locale;
@@ -72,7 +72,9 @@ export function TeamPanel({
                       )}
                     </td>
                     <td className="py-3 px-4 text-xs font-mono text-[#9AA3AE]">
-                      {emailMap[member.uid] || t('teamEmailHidden', locale)}
+                      {emailMap[member.uid]
+                        ? formatAccountIdentifier(emailMap[member.uid])
+                        : t('teamEmailHidden', locale)}
                     </td>
                     <td className="py-3 px-4 text-xs font-semibold">
                       <span

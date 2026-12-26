@@ -52,6 +52,55 @@ export const DICTIONARY = {
   },
   authLoading: { ru: 'Проверка сессии...', en: 'Checking session...' },
   authSigningIn: { ru: 'Вход...', en: 'Signing in...' },
+  authRegistering: { ru: 'Создание...', en: 'Creating...' },
+  authTabPassword: { ru: 'Логин и пароль', en: 'Login & password' },
+  authTabGoogle: { ru: 'Google', en: 'Google' },
+  authSubLogin: { ru: 'Вход', en: 'Sign in' },
+  authSubRegister: { ru: 'Регистрация', en: 'Register' },
+  authFieldLogin: { ru: 'Логин (или почта)', en: 'Username (or email)' },
+  authFieldLoginPlaceholder: { ru: 'Например: alex_iron', en: 'e.g. alex_iron' },
+  authFieldLoginHint: {
+    ru: 'Можно просто логин (a–z, 0–9, _, -), почта не обязательна.',
+    en: 'Plain username (a–z, 0–9, _, -) works — email is optional.',
+  },
+  authFieldPassword: { ru: 'Пароль', en: 'Password' },
+  authFieldPasswordPlaceholder: { ru: 'Минимум 6 символов', en: 'At least 6 characters' },
+  authShowPassword: { ru: 'Показать пароль', en: 'Show password' },
+  authHidePassword: { ru: 'Скрыть пароль', en: 'Hide password' },
+  authActionLogin: { ru: 'Войти', en: 'Sign in' },
+  authActionRegister: { ru: 'Создать аккаунт', en: 'Create account' },
+  authGoogleNote: {
+    ru: 'Для Главного рекомендуется вход через Google.',
+    en: 'Google Sign-In is recommended for the Chief account.',
+  },
+  authValidationLogin: {
+    ru: 'Логин должен быть 3–32 символа (латиница, цифры, _, -) или корректная почта.',
+    en: 'Username must be 3–32 chars (letters, digits, _, -) or a valid email.',
+  },
+  authValidationPassword: {
+    ru: 'Пароль должен содержать минимум 6 символов.',
+    en: 'Password must be at least 6 characters long.',
+  },
+  authErrorInvalidCreds: {
+    ru: 'Неверный логин или пароль.',
+    en: 'Invalid username or password.',
+  },
+  authErrorAlreadyInUse: {
+    ru: 'Такой логин уже занят. Попробуйте войти или выберите другой.',
+    en: 'That username is already taken. Sign in or pick another one.',
+  },
+  authErrorWeakPassword: {
+    ru: 'Слишком слабый пароль — введите минимум 6 символов.',
+    en: 'Password is too weak — enter at least 6 characters.',
+  },
+  authErrorTooMany: {
+    ru: 'Слишком много попыток. Подождите немного и попробуйте снова.',
+    en: 'Too many attempts. Wait a moment and try again.',
+  },
+  authErrorProviderDisabled: {
+    ru: 'Вход по логину и паролю ещё не включён в Firebase Console (Authentication → Sign-in method → Email/Password → Enable).',
+    en: 'Login/password auth is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password → Enable).',
+  },
 
   onboardingTitle: { ru: 'Выберите имя в команде', en: 'Choose your display name' },
   onboardingDesc: {

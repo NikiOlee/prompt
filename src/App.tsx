@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -386,6 +388,71 @@ function WorkspaceApp() {
     }
   };
 
+  const mapPasswordAuthError = (error: unknown): string => {
+    const code =
+      error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+    switch (code) {
+      case 'auth/operation-not-allowed':
+        return t('authErrorProviderDisabled', locale);
+      case 'auth/email-already-in-use':
+        return t('authErrorAlreadyInUse', locale);
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+      case 'auth/invalid-email':
+        return t('authErrorInvalidCreds', locale);
+      case 'auth/weak-password':
+        return t('authErrorWeakPassword', locale);
+      case 'auth/too-many-requests':
+        return t('authErrorTooMany', locale);
+      default:
+        return t('authErrorGeneric', locale);
+    }
+  };
+
+  const handlePasswordSignIn = async (email: string, password: string) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (error) {
+      setAuthError(mapPasswordAuthError(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePasswordRegister = async (
+    email: string,
+    password: string,
+    displayName: string,
+  ) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      const createdUser = cred.user;
+      await setDoc(doc(db, 'users', createdUser.uid), {
+        uid: createdUser.uid,
+        displayName,
+        role: 'member',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (createdUser.email) {
+        await setDoc(doc(db, 'user_private', createdUser.uid), {
+          uid: createdUser.uid,
+          email: createdUser.email,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      setAuthError(mapPasswordAuthError(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleSignOut = async () => {
     setAuthBusy(true);
     try {
@@ -633,7 +700,12 @@ function WorkspaceApp() {
           defaultName={user?.displayName?.slice(0, 40) ?? ''}
           busy={authBusy}
           error={authError}
+          onClearError={() => setAuthError(null)}
           onGoogleSignIn={() => void handleGoogleSignIn()}
+          onPasswordSignIn={(email, password) => void handlePasswordSignIn(email, password)}
+          onPasswordRegister={(email, password, name) =>
+            void handlePasswordRegister(email, password, name)
+          }
           onCompleteOnboarding={(name) => void handleCompleteOnboarding(name)}
           onSignOut={() => void handleSignOut()}
         />

@@ -45,12 +45,16 @@ export interface PromptTask {
   updatedAt: Timestamp | null;
 }
 
-export const APP_VERSION = 'v0.4.0';
+export const APP_VERSION = 'v0.5.0';
 export const CHIEF_EMAIL = 'nikitakorch08@gmail.com';
+export const SYNTHETIC_EMAIL_DOMAIN = 'ironsky.local';
 
 export const LIMITS = {
   DISPLAY_NAME_MIN: 2,
   DISPLAY_NAME_MAX: 40,
+  LOGIN_MIN: 3,
+  LOGIN_MAX: 32,
+  PASSWORD_MIN: 6,
   TITLE_MIN: 2,
   TITLE_DRAFT_MIN: 1,
   TITLE_MAX: 200,
