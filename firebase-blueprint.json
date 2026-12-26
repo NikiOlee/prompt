@@ -106,7 +106,7 @@
         "status": {
           "type": "string",
           "description": "Current completion status.",
-          "enum": ["draft", "pending", "done"]
+          "enum": ["draft", "pending", "done", "rejected"]
         },
         "chiefNote": {
           "type": "string",

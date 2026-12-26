@@ -481,9 +481,10 @@ export function PromptFormModal({
 
   if (!isOpen) return null;
 
-  const isEditingDone = editingPrompt?.status === 'done';
+  const isEditingClosed =
+    editingPrompt?.status === 'done' || editingPrompt?.status === 'rejected';
   const canSaveAsDraft =
-    !isEditingDone && (!editingPrompt || editingPrompt.authorId === currentUid);
+    !isEditingClosed && (!editingPrompt || editingPrompt.authorId === currentUid);
   const contentRatio = Math.min(100, Math.round((stats.contentLen / LIMITS.CONTENT_MAX) * 100));
   const titleRatio = Math.min(100, Math.round((stats.titleLen / LIMITS.TITLE_MAX) * 100));
   const showWrite = mode === 'write' || mode === 'split';

@@ -11,6 +11,8 @@ import {
   Search,
   Send,
   Trash2,
+  X,
+  XCircle,
 } from 'lucide-react';
 import { t } from '../i18n';
 import {
@@ -37,13 +39,14 @@ interface PromptListProps {
   onOpenNew: () => void;
   onEdit: (prompt: PromptTask) => void;
   onToggleStatus: (prompt: PromptTask) => Promise<void>;
+  onRejectPrompt: (prompt: PromptTask, reason: string) => Promise<void>;
   onPublishDraft: (prompt: PromptTask) => Promise<void>;
   onMoveToDraft: (prompt: PromptTask) => Promise<void>;
   onSaveChiefNote: (prompt: PromptTask, note: string) => Promise<void>;
   onDelete: (prompt: PromptTask) => Promise<void>;
 }
 
-type StatusFilter = 'all' | 'draft' | 'pending' | 'done';
+type StatusFilter = 'all' | 'pending' | 'done' | 'rejected' | 'draft';
 
 export function PromptList({
   locale,
@@ -55,6 +58,7 @@ export function PromptList({
   onOpenNew,
   onEdit,
   onToggleStatus,
+  onRejectPrompt,
   onPublishDraft,
   onMoveToDraft,
   onSaveChiefNote,
@@ -67,17 +71,22 @@ export function PromptList({
   const [noteOpenId, setNoteOpenId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [rejectOpenId, setRejectOpenId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     const drafts = prompts.filter((p) => p.status === 'draft').length;
     const done = prompts.filter((p) => p.status === 'done').length;
     const pending = prompts.filter((p) => p.status === 'pending').length;
+    const rejected = prompts.filter((p) => p.status === 'rejected').length;
     return {
-      total: pending + done,
+      total: pending + done + rejected,
       drafts,
       pending,
       done,
+      rejected,
     };
   }, [prompts]);
 
@@ -117,6 +126,8 @@ export function PromptList({
   const hasFilters = statusFilter !== 'all' || authorFilter !== 'all' || searchQuery.trim() !== '';
 
   const openNoteEditor = (prompt: PromptTask) => {
+    setRejectOpenId(null);
+    setRejectError(null);
     if (noteOpenId === prompt.id) {
       setNoteOpenId(null);
       setNoteError(null);
@@ -125,6 +136,19 @@ export function PromptList({
     setNoteOpenId(prompt.id);
     setNoteDraft(prompt.chiefNote || '');
     setNoteError(null);
+  };
+
+  const openRejectEditor = (prompt: PromptTask) => {
+    setNoteOpenId(null);
+    setNoteError(null);
+    if (rejectOpenId === prompt.id) {
+      setRejectOpenId(null);
+      setRejectError(null);
+      return;
+    }
+    setRejectOpenId(prompt.id);
+    setRejectReason(prompt.chiefNote || '');
+    setRejectError(null);
   };
 
   const handleSaveNote = async (prompt: PromptTask) => {
@@ -136,6 +160,18 @@ export function PromptList({
     setNoteError(null);
     await onSaveChiefNote(prompt, cleaned);
     setNoteOpenId(null);
+  };
+
+  const handleConfirmReject = async (prompt: PromptTask) => {
+    const cleaned = rejectReason.trim();
+    if (cleaned.length > LIMITS.CHIEF_NOTE_MAX) {
+      setRejectError(t('validationNote', locale));
+      return;
+    }
+    setRejectError(null);
+    await onRejectPrompt(prompt, cleaned);
+    setRejectOpenId(null);
+    setRejectReason('');
   };
 
   const clearFilters = () => {
@@ -167,7 +203,7 @@ export function PromptList({
 
       {/* KPI Strip */}
       <div
-        className={`grid grid-cols-2 ${isChief ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} bg-[#24282E] border border-[#343942] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#343942]`}
+        className={`grid grid-cols-2 sm:grid-cols-3 ${isChief ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} bg-[#24282E] border border-[#343942] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#343942]`}
       >
         <div className="px-5 py-4">
           <div className="text-xs text-[#9AA3AE] mb-1">{t('statTotal', locale)}</div>
@@ -188,13 +224,19 @@ export function PromptList({
           </div>
         </div>
         <div className="px-5 py-4 border-l border-[#343942] lg:border-l-0">
+          <div className="text-xs text-[#9AA3AE] mb-1">{t('statRejected', locale)}</div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#E87A76]">
+            {stats.rejected}
+          </div>
+        </div>
+        <div className="px-5 py-4">
           <div className="text-xs text-[#9AA3AE] mb-1">{t('statDrafts', locale)}</div>
           <div className="font-mono text-2xl font-semibold tabular-nums text-[#D8DEE9]">
             {stats.drafts}
           </div>
         </div>
         {isChief && (
-          <div className="px-5 py-4 col-span-2 lg:col-span-1">
+          <div className="px-5 py-4 border-l border-[#343942] lg:border-l-0">
             <div className="text-xs text-[#9AA3AE] mb-1">{t('statPrompters', locale)}</div>
             <div className="font-mono text-2xl font-semibold tabular-nums text-[#ECEFF4]">
               {promptersCount}
@@ -209,7 +251,7 @@ export function PromptList({
           className="inline-flex items-center p-1 bg-[#24282E] border border-[#343942] rounded-[3px] shrink-0 overflow-x-auto"
           role="tablist"
         >
-          {(['all', 'pending', 'done', 'draft'] as StatusFilter[]).map((key) => {
+          {(['all', 'pending', 'done', 'rejected', 'draft'] as StatusFilter[]).map((key) => {
             const labelKey =
               key === 'all'
                 ? 'filterAll'
@@ -217,8 +259,12 @@ export function PromptList({
                   ? 'filterPending'
                   : key === 'done'
                     ? 'filterDone'
-                    : 'filterDrafts';
+                    : key === 'rejected'
+                      ? 'filterRejected'
+                      : 'filterDrafts';
             const active = statusFilter === key;
+            const badgeCount =
+              key === 'draft' ? stats.drafts : key === 'rejected' ? stats.rejected : 0;
             return (
               <button
                 key={key}
@@ -228,18 +274,20 @@ export function PromptList({
                 onClick={() => setStatusFilter(key)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                   active
-                    ? 'bg-[#E08E26] text-[#181A1D]'
+                    ? key === 'rejected'
+                      ? 'bg-[#D9534F] text-[#181A1D]'
+                      : 'bg-[#E08E26] text-[#181A1D]'
                     : 'text-[#9AA3AE] hover:text-[#ECEFF4]'
                 }`}
               >
                 <span>{t(labelKey, locale)}</span>
-                {key === 'draft' && stats.drafts > 0 && (
+                {badgeCount > 0 && (
                   <span
                     className={`font-mono tabular-nums text-[11px] ${
                       active ? 'text-[#181A1D]/80' : 'text-[#7D8794]'
                     }`}
                   >
-                    {stats.drafts}
+                    {badgeCount}
                   </span>
                 )}
               </button>
@@ -325,18 +373,27 @@ export function PromptList({
           {filtered.map((prompt) => {
             const isDraft = prompt.status === 'draft';
             const isDone = prompt.status === 'done';
+            const isRejected = prompt.status === 'rejected';
+            const isClosed = isDone || isRejected;
             const isOwn = prompt.authorId === profile.uid;
             const isBusy = busyId === prompt.id;
             const canEditOrDelete =
-              (isChief && !isDraft) || (isOwn && (isDraft || !isDone));
+              (isChief && !isDraft) || (isOwn && (isDraft || !isClosed));
             const isNoteOpen = noteOpenId === prompt.id;
+            const isRejectOpen = rejectOpenId === prompt.id;
             const isConfirmDelete = confirmDeleteId === prompt.id;
 
             return (
               <article
                 key={prompt.id}
                 className={`p-5 transition-colors ${
-                  isDone ? 'bg-[#1E2227]' : isDraft ? 'bg-[#20242A]' : 'hover:bg-[#282D34]'
+                  isDone
+                    ? 'bg-[#1E2227]'
+                    : isRejected
+                      ? 'bg-[#231D1E]'
+                      : isDraft
+                        ? 'bg-[#20242A]'
+                        : 'hover:bg-[#282D34]'
                 }`}
               >
                 <div className="flex items-start gap-4">
@@ -358,22 +415,38 @@ export function PromptList({
                       className={`mt-0.5 w-6 h-6 shrink-0 rounded-[2px] border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
                         isDone
                           ? 'bg-[#3DA86D] border-[#3DA86D] text-[#181A1D] hover:bg-[#4BB87C]'
-                          : 'bg-[#181A1D] border-[#525A66] text-transparent hover:border-[#E08E26]'
+                          : isRejected
+                            ? 'bg-[#D9534F] border-[#D9534F] text-[#181A1D] hover:bg-[#E56864]'
+                            : 'bg-[#181A1D] border-[#525A66] text-transparent hover:border-[#E08E26]'
                       }`}
                     >
-                      <Check className="w-4 h-4 stroke-[2.75]" aria-hidden="true" />
+                      {isRejected ? (
+                        <X className="w-4 h-4 stroke-[2.75]" aria-hidden="true" />
+                      ) : (
+                        <Check className="w-4 h-4 stroke-[2.75]" aria-hidden="true" />
+                      )}
                     </button>
                   ) : (
                     <div
                       className={`mt-0.5 w-6 h-6 shrink-0 rounded-[2px] border flex items-center justify-center ${
                         isDone
                           ? 'bg-[#3DA86D]/18 border-[#3DA86D]/60 text-[#3DA86D]'
-                          : 'bg-[#181A1D] border-[#525A66] text-[#E08E26]'
+                          : isRejected
+                            ? 'bg-[#D9534F]/18 border-[#D9534F]/60 text-[#E87A76]'
+                            : 'bg-[#181A1D] border-[#525A66] text-[#E08E26]'
                       }`}
-                      title={isDone ? t('statusDone', locale) : t('statusPending', locale)}
+                      title={
+                        isDone
+                          ? t('statusDone', locale)
+                          : isRejected
+                            ? t('statusRejected', locale)
+                            : t('statusPending', locale)
+                      }
                     >
                       {isDone ? (
                         <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                      ) : isRejected ? (
+                        <X className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
                       ) : (
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
@@ -385,7 +458,9 @@ export function PromptList({
                     <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
                       <h3
                         className={`text-base font-semibold leading-snug ${
-                          isDone ? 'text-[#9AA3AE] line-through decoration-[#525A66]' : 'text-[#ECEFF4]'
+                          isClosed
+                            ? 'text-[#9AA3AE] line-through decoration-[#525A66]'
+                            : 'text-[#ECEFF4]'
                         }`}
                       >
                         {prompt.title}
@@ -395,16 +470,20 @@ export function PromptList({
                         className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
                           isDone
                             ? 'text-[#3DA86D]'
-                            : isDraft
-                              ? 'text-[#9AA3AE]'
-                              : 'text-[#E08E26]'
+                            : isRejected
+                              ? 'text-[#E87A76]'
+                              : isDraft
+                                ? 'text-[#9AA3AE]'
+                                : 'text-[#E08E26]'
                         }`}
                       >
                         {isDone
                           ? t('statusDone', locale)
-                          : isDraft
-                            ? t('statusDraft', locale)
-                            : t('statusPending', locale)}
+                          : isRejected
+                            ? t('statusRejected', locale)
+                            : isDraft
+                              ? t('statusDraft', locale)
+                              : t('statusPending', locale)}
                       </span>
                     </div>
 
@@ -415,7 +494,7 @@ export function PromptList({
                           content={prompt.content}
                           locale={locale}
                           compact
-                          muted={isDone}
+                          muted={isClosed}
                         />
                       </div>
                     )}
@@ -449,24 +528,89 @@ export function PromptList({
                           </span>
                         </>
                       )}
-                      {!isChief && isDone && (
+                      {isRejected && prompt.completedAt && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#E87A76] font-mono tabular-nums">
+                            {t('labelRejectedAt', locale)}: {formatDateTime(prompt.completedAt, locale)}
+                          </span>
+                        </>
+                      )}
+                      {!isChief && isClosed && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1 text-[#7D8794]">
                             <Lock className="w-3 h-3" aria-hidden="true" />
-                            {t('labelLockedDone', locale)}
+                            {isRejected
+                              ? t('labelLockedRejected', locale)
+                              : t('labelLockedDone', locale)}
                           </span>
                         </>
                       )}
                     </div>
 
                     {/* Existing Chief Note */}
-                    {!isDraft && prompt.chiefNote && !isNoteOpen && (
-                      <div className="mt-3 px-3 py-2 bg-[#181A1D] border border-[#343942] rounded-[2px] text-xs text-[#D8DEE9] max-w-3xl">
-                        <span className="font-semibold text-[#E08E26] mr-2">
+                    {!isDraft && prompt.chiefNote && !isNoteOpen && !isRejectOpen && (
+                      <div
+                        className={`mt-3 px-3 py-2 bg-[#181A1D] border rounded-[2px] text-xs text-[#D8DEE9] max-w-3xl ${
+                          isRejected ? 'border-[#D9534F]/50' : 'border-[#343942]'
+                        }`}
+                      >
+                        <span
+                          className={`font-semibold mr-2 ${
+                            isRejected ? 'text-[#E87A76]' : 'text-[#E08E26]'
+                          }`}
+                        >
                           {t('labelChiefNotePrefix', locale)}:
                         </span>
                         <span className="whitespace-pre-wrap">{prompt.chiefNote}</span>
+                      </div>
+                    )}
+
+                    {/* Inline Reject Reason Box */}
+                    {isChief && !isDraft && isRejectOpen && (
+                      <div className="mt-3 p-3 bg-[#181A1D] border border-[#D9534F]/60 rounded-[2px] max-w-2xl space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor={`reject-${prompt.id}`}
+                            className="text-xs font-semibold text-[#F2B5B3]"
+                          >
+                            {t('labelRejectReason', locale)}
+                          </label>
+                          <span className="text-xs font-mono tabular-nums text-[#7D8794]">
+                            {rejectReason.trim().length}/{LIMITS.CHIEF_NOTE_MAX}
+                          </span>
+                        </div>
+                        <textarea
+                          id={`reject-${prompt.id}`}
+                          rows={2}
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          maxLength={LIMITS.CHIEF_NOTE_MAX}
+                          placeholder={t('labelRejectPlaceholder', locale)}
+                          autoFocus
+                          className="w-full px-2.5 py-2 bg-[#24282E] border border-[#343942] focus:border-[#D9534F] rounded-[2px] text-xs text-[#ECEFF4] placeholder-[#6B7480] outline-none resize-y"
+                        />
+                        {rejectError && (
+                          <div className="text-xs text-[#F2B5B3]">{rejectError}</div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleConfirmReject(prompt)}
+                            className="h-8 px-3 bg-[#D9534F] hover:bg-[#E56864] disabled:opacity-50 text-[#181A1D] text-xs font-semibold rounded-[2px] cursor-pointer whitespace-nowrap"
+                          >
+                            {t('actionConfirmReject', locale)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectOpenId(null)}
+                            className="h-8 px-3 bg-[#24282E] border border-[#343942] hover:border-[#525A66] text-[#D8DEE9] text-xs font-medium rounded-[2px] cursor-pointer whitespace-nowrap"
+                          >
+                            {t('actionCancel', locale)}
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -552,8 +696,19 @@ export function PromptList({
                             onClick={() => void onToggleStatus(prompt)}
                             className="h-7 px-2.5 text-xs font-medium text-[#D8DEE9] bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] hover:text-[#E08E26] rounded-[2px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
                           >
-                            {isDone ? t('actionReopen', locale) : t('actionMarkDone', locale)}
+                            {isClosed ? t('actionReopen', locale) : t('actionMarkDone', locale)}
                           </button>
+                          {!isRejected && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openRejectEditor(prompt)}
+                              className="h-7 px-2.5 text-xs font-medium text-[#E87A76] bg-[#181A1D] border border-[#D9534F]/50 hover:bg-[#D9534F]/15 hover:border-[#D9534F] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{t('actionReject', locale)}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
@@ -566,7 +721,7 @@ export function PromptList({
                         </>
                       )}
 
-                      {!isDraft && isOwn && !isDone && (
+                      {!isDraft && isOwn && !isClosed && (
                         <button
                           type="button"
                           disabled={isBusy}

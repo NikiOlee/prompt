@@ -109,7 +109,7 @@ service cloud.firestore {
         ) &&
         data.category in ['gameplay', 'ui', 'audio', 'balance', 'l10n', 'other'] &&
         data.priority in ['low', 'normal', 'urgent'] &&
-        data.status in ['draft', 'pending', 'done'] &&
+        data.status in ['draft', 'pending', 'done', 'rejected'] &&
         data.chiefNote is string && data.chiefNote.size() <= 2000 &&
         (data.completedAt == null || data.completedAt is timestamp) &&
         data.createdAt is timestamp &&
@@ -205,14 +205,14 @@ service cloud.firestore {
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action 1: Chief manages published queue items (status/checkmark, note, details)
+          // Action 1: Chief manages published queue items (status done/rejected/pending, note, details)
           (
             isChief() &&
             existing().status != 'draft' &&
-            incoming().status in ['pending', 'done'] &&
+            incoming().status in ['pending', 'done', 'rejected'] &&
             (
-              (incoming().status == 'done' && incoming().completedAt == request.time && existing().status == 'pending') ||
-              (incoming().status == 'done' && incoming().completedAt == existing().completedAt && existing().status == 'done') ||
+              (incoming().status in ['done', 'rejected'] && incoming().completedAt == request.time && existing().status != incoming().status) ||
+              (incoming().status in ['done', 'rejected'] && incoming().completedAt == existing().completedAt && existing().status == incoming().status) ||
               (incoming().status == 'pending' && incoming().completedAt == null)
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([

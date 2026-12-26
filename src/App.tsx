@@ -210,7 +210,13 @@ function WorkspaceApp() {
         const data = d.data();
         const rawStatus = data.status;
         const status: PromptTask['status'] =
-          rawStatus === 'done' ? 'done' : rawStatus === 'draft' ? 'draft' : 'pending';
+          rawStatus === 'done'
+            ? 'done'
+            : rawStatus === 'rejected'
+              ? 'rejected'
+              : rawStatus === 'draft'
+                ? 'draft'
+                : 'pending';
         return {
           id: d.id,
           authorId: String(data.authorId ?? ''),
@@ -272,7 +278,7 @@ function WorkspaceApp() {
     const unsubPublished = onSnapshot(
       query(
         collection(db, 'prompts'),
-        where('status', 'in', ['pending', 'done']),
+        where('status', 'in', ['pending', 'done', 'rejected']),
         limit(100),
       ),
       (snapshot) => {
@@ -595,14 +601,34 @@ function WorkspaceApp() {
   const handleTogglePromptStatus = async (prompt: PromptTask) => {
     if (!isChief) return;
     setBusyPromptId(prompt.id);
-    const nextDone = prompt.status !== 'done';
+    const nextStatus = prompt.status === 'pending' ? 'done' : 'pending';
+    const nextDone = nextStatus === 'done';
     try {
       await updateDoc(doc(db, 'prompts', prompt.id), {
-        status: nextDone ? 'done' : 'pending',
+        status: nextStatus,
         completedAt: nextDone ? serverTimestamp() : null,
         updatedAt: serverTimestamp(),
       });
       showToast(nextDone ? t('toastPromptDone', locale) : t('toastPromptReopened', locale));
+    } catch (error) {
+      showToast(t('errorSaveFailed', locale), 'error');
+      handleFirestoreError(error, OperationType.UPDATE, `prompts/${prompt.id}`);
+    } finally {
+      setBusyPromptId(null);
+    }
+  };
+
+  const handleRejectPrompt = async (prompt: PromptTask, reason: string) => {
+    if (!isChief) return;
+    setBusyPromptId(prompt.id);
+    try {
+      await updateDoc(doc(db, 'prompts', prompt.id), {
+        status: 'rejected',
+        chiefNote: reason,
+        completedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t('toastPromptRejected', locale));
     } catch (error) {
       showToast(t('errorSaveFailed', locale), 'error');
       handleFirestoreError(error, OperationType.UPDATE, `prompts/${prompt.id}`);
@@ -817,6 +843,7 @@ function WorkspaceApp() {
                 setModalOpen(true);
               }}
               onToggleStatus={handleTogglePromptStatus}
+              onRejectPrompt={handleRejectPrompt}
               onPublishDraft={handlePublishDraft}
               onMoveToDraft={handleMoveToDraft}
               onSaveChiefNote={handleSaveChiefNote}

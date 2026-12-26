@@ -14,7 +14,7 @@ export type PromptCategory =
 
 export type PromptPriority = 'low' | 'normal' | 'urgent';
 
-export type PromptStatus = 'draft' | 'pending' | 'done';
+export type PromptStatus = 'draft' | 'pending' | 'done' | 'rejected';
 
 export interface UserProfile {
   uid: string;
@@ -45,7 +45,7 @@ export interface PromptTask {
   updatedAt: Timestamp | null;
 }
 
-export const APP_VERSION = 'v0.5.0';
+export const APP_VERSION = 'v0.6.0';
 export const CHIEF_EMAIL = 'nikitakorch08@gmail.com';
 export const SYNTHETIC_EMAIL_DOMAIN = 'ironsky.local';
 
