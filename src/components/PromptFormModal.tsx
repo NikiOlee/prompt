@@ -10,10 +10,12 @@ import {
 import {
   ArrowLeft,
   Bold,
+  Bookmark,
   Check,
   Code,
   Columns2,
   Copy,
+  Download,
   Eye,
   FileCode2,
   FileText,
@@ -31,6 +33,7 @@ import {
   Send,
   Strikethrough,
   Type,
+  Upload,
 } from 'lucide-react';
 import { t } from '../i18n';
 import {
@@ -42,7 +45,7 @@ import {
   type PromptPriority,
   type PromptTask,
 } from '../types';
-import { getCategoryKey, getPriorityKey } from '../utils';
+import { downloadMarkdownFile, getCategoryKey, getPriorityKey } from '../utils';
 import { PromptPreview } from './PromptPreview';
 
 const DRAFT_STORAGE_KEY = 'ironsky_prompt_draft';
@@ -59,6 +62,7 @@ interface DraftData {
 interface PromptFormModalProps {
   locale: Locale;
   isOpen: boolean;
+  currentUid: string;
   editingPrompt: PromptTask | null;
   busy: boolean;
   onClose: () => void;
@@ -67,6 +71,7 @@ interface PromptFormModalProps {
     content: string;
     category: PromptCategory;
     priority: PromptPriority;
+    status: 'draft' | 'pending';
   }) => Promise<void>;
 }
 
@@ -105,6 +110,7 @@ function clearDraftStorage(): void {
 export function PromptFormModal({
   locale,
   isOpen,
+  currentUid,
   editingPrompt,
   busy,
   onClose,
@@ -118,15 +124,20 @@ export function PromptFormModal({
   const [mono, setMono] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setMode(window.innerWidth >= 1024 ? 'split' : 'write');
     setError(null);
+    setNotice(null);
+    setIsDragging(false);
     setCopied(false);
 
     if (editingPrompt) {
@@ -194,32 +205,48 @@ export function PromptFormModal({
     return () => window.clearTimeout(timer);
   }, [isOpen, editingPrompt, title, content, category, priority]);
 
-  const submitForm = useCallback(async () => {
-    const cleanTitle = title.trim();
-    const cleanContent = content.trim();
-    if (cleanTitle.length < LIMITS.TITLE_MIN || cleanTitle.length > LIMITS.TITLE_MAX) {
-      setError(t('validationTitle', locale));
-      titleInputRef.current?.focus();
-      return;
-    }
-    if (cleanContent.length < LIMITS.CONTENT_MIN || cleanContent.length > LIMITS.CONTENT_MAX) {
-      setError(t('validationContent', locale));
-      if (mode === 'preview') setMode('write');
-      textareaRef.current?.focus();
-      return;
-    }
-    setError(null);
-    await onSave({
-      title: cleanTitle,
-      content: cleanContent,
-      category,
-      priority,
-    });
-    if (!editingPrompt) {
-      clearDraftStorage();
-      setHasDraft(false);
-    }
-  }, [title, content, category, priority, locale, onSave, editingPrompt, mode]);
+  const submitForm = useCallback(
+    async (targetStatus: 'draft' | 'pending' = 'pending') => {
+      const cleanTitle = title.trim();
+      const cleanContent = content.trim();
+      if (targetStatus === 'draft') {
+        if (cleanTitle.length < LIMITS.TITLE_DRAFT_MIN || cleanTitle.length > LIMITS.TITLE_MAX) {
+          setError(t('validationDraftTitle', locale));
+          titleInputRef.current?.focus();
+          return;
+        }
+        if (cleanContent.length > LIMITS.CONTENT_MAX) {
+          setError(t('validationContent', locale));
+          return;
+        }
+      } else {
+        if (cleanTitle.length < LIMITS.TITLE_MIN || cleanTitle.length > LIMITS.TITLE_MAX) {
+          setError(t('validationTitle', locale));
+          titleInputRef.current?.focus();
+          return;
+        }
+        if (cleanContent.length < LIMITS.CONTENT_MIN || cleanContent.length > LIMITS.CONTENT_MAX) {
+          setError(t('validationContent', locale));
+          if (mode === 'preview') setMode('write');
+          textareaRef.current?.focus();
+          return;
+        }
+      }
+      setError(null);
+      await onSave({
+        title: cleanTitle,
+        content: cleanContent,
+        category,
+        priority,
+        status: targetStatus,
+      });
+      if (!editingPrompt) {
+        clearDraftStorage();
+        setHasDraft(false);
+      }
+    },
+    [title, content, category, priority, locale, onSave, editingPrompt, mode],
+  );
 
   const wrapSelection = useCallback(
     (prefix: string, suffix: string, placeholder: string) => {
@@ -398,13 +425,65 @@ export function PromptFormModal({
     titleInputRef.current?.focus();
   };
 
+  const loadTextFile = useCallback(
+    async (file: File) => {
+      try {
+        const lower = file.name.toLowerCase();
+        const isBinaryExt = /\.(png|jpe?g|gif|webp|bmp|pdf|zip|rar|7z|mp3|wav|mp4|exe|bin|woff2?)$/.test(
+          lower,
+        );
+        if (isBinaryExt) {
+          setError(t('editorFileError', locale));
+          return;
+        }
+        const rawText = await file.text();
+        if (rawText.includes('\u0000')) {
+          setError(t('editorFileError', locale));
+          return;
+        }
+        const isCodeExt = /\.(ts|tsx|js|jsx|mjs|cjs|css|html|json|yml|yaml|sql|py|sh|xml)$/.test(
+          lower,
+        );
+        const langTag = isCodeExt ? lower.split('.').pop() || '' : '';
+        const formatted = isCodeExt
+          ? `### ${file.name}\n\`\`\`${langTag}\n${rawText.trimEnd()}\n\`\`\`\n`
+          : rawText;
+
+        const baseName = file.name.replace(/\.[^.]+$/, '').slice(0, LIMITS.TITLE_MAX);
+        if (!title.trim() && baseName) {
+          setTitle(baseName);
+        }
+
+        const nextRaw = content.trim()
+          ? `${content.trimEnd()}\n\n${formatted}`
+          : formatted;
+        const truncated = nextRaw.length > LIMITS.CONTENT_MAX;
+        setContent(nextRaw.slice(0, LIMITS.CONTENT_MAX));
+        setError(null);
+        setNotice(
+          truncated
+            ? `${file.name}: ${t('editorFileTruncated', locale)}`
+            : `${file.name}: ${t('editorFileLoaded', locale)}`,
+        );
+        window.setTimeout(() => setNotice(null), 3500);
+        if (mode === 'preview') setMode('split');
+      } catch {
+        setError(t('editorFileError', locale));
+      }
+    },
+    [content, title, locale, mode],
+  );
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void submitForm();
+    void submitForm(editingPrompt?.status === 'draft' ? 'pending' : 'pending');
   };
 
   if (!isOpen) return null;
 
+  const isEditingDone = editingPrompt?.status === 'done';
+  const canSaveAsDraft =
+    !isEditingDone && (!editingPrompt || editingPrompt.authorId === currentUid);
   const contentRatio = Math.min(100, Math.round((stats.contentLen / LIMITS.CONTENT_MAX) * 100));
   const titleRatio = Math.min(100, Math.round((stats.titleLen / LIMITS.TITLE_MAX) * 100));
   const showWrite = mode === 'write' || mode === 'split';
@@ -462,14 +541,32 @@ export function PromptFormModal({
             </span>
           </div>
 
+          {canSaveAsDraft && (
+            <button
+              type="button"
+              onClick={() => void submitForm('draft')}
+              disabled={busy}
+              className="h-9 px-3 bg-[#24282E] border border-[#343942] hover:border-[#E08E26] hover:text-[#E08E26] disabled:opacity-50 text-[#ECEFF4] text-xs font-semibold rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('editorSaveDraft', locale)}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => void submitForm()}
+            onClick={() => void submitForm('pending')}
             disabled={busy}
             className="h-9 px-4 bg-[#E08E26] hover:bg-[#F09D34] active:bg-[#C97C1B] disabled:opacity-50 disabled:cursor-not-allowed text-[#181A1D] text-sm font-semibold rounded-[2px] transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Send className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{editingPrompt ? t('actionSave', locale) : t('actionSubmit', locale)}</span>
+            <span>
+              {editingPrompt?.status === 'draft'
+                ? t('editorPublishDraft', locale)
+                : editingPrompt
+                  ? t('actionSave', locale)
+                  : t('actionSubmit', locale)}
+            </span>
           </button>
         </div>
       </header>
@@ -501,6 +598,14 @@ export function PromptFormModal({
                 className="mt-2.5 px-3 py-2 bg-[#D9534F]/12 border border-[#D9534F]/50 rounded-[2px] text-xs text-[#F2B5B3]"
               >
                 {error}
+              </div>
+            )}
+            {notice && (
+              <div
+                role="status"
+                className="mt-2.5 px-3 py-2 bg-[#3DA86D]/12 border border-[#3DA86D]/50 rounded-[2px] text-xs text-[#A8DFBF]"
+              >
+                {notice}
               </div>
             )}
           </div>
@@ -695,6 +800,41 @@ export function PromptFormModal({
             </div>
 
             <div className="flex items-center gap-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".md,.txt,.json,.ts,.tsx,.js,.jsx,.css,.html,.yml,.yaml,.csv,.sql,.py,.sh,.xml,text/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void loadTextFile(file);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title={t('editorUploadFile', locale)}
+                aria-label={t('editorUploadFile', locale)}
+                className="h-7 px-2 text-xs text-[#D8DEE9] hover:text-[#E08E26] hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden xl:inline">{t('editorUploadFile', locale)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadMarkdownFile(title, content)}
+                disabled={!content.trim() && !title.trim()}
+                title={t('editorDownloadFile', locale)}
+                aria-label={t('editorDownloadFile', locale)}
+                className="h-7 px-2 text-xs text-[#D8DEE9] hover:text-[#E08E26] disabled:opacity-40 hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden xl:inline">{t('editorDownloadFile', locale)}</span>
+              </button>
+
+              <span className="w-px h-4 bg-[#343942] mx-1" aria-hidden="true" />
+
               <button
                 type="button"
                 onClick={() => setMono((prev) => !prev)}
@@ -731,12 +871,36 @@ export function PromptFormModal({
             </div>
           </div>
 
-          {/* Editor / Split / Preview Area */}
+          {/* Editor / Split / Preview Area with Drag-and-Drop */}
           <div
-            className={`flex-1 min-h-0 grid ${
-              mode === 'split' ? 'grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#343942]' : 'grid-cols-1'
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!isDragging) setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setIsDragging(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void loadTextFile(file);
+            }}
+            className={`relative flex-1 min-h-0 grid ${
+              mode === 'split'
+                ? 'grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#343942]'
+                : 'grid-cols-1'
             } lg:overflow-hidden`}
           >
+            {isDragging && (
+              <div className="pointer-events-none absolute inset-0 z-20 bg-[#181A1D]/90 border-2 border-dashed border-[#E08E26] flex items-center justify-center p-6">
+                <div className="text-sm font-semibold text-[#E08E26]">
+                  {t('editorDropHint', locale)}
+                </div>
+              </div>
+            )}
             {showWrite && (
               <div className="min-h-[320px] lg:min-h-0 h-full overflow-y-auto px-5 lg:px-8 py-5 bg-[#181A1D]">
                 <textarea

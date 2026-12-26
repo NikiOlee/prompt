@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
+  Bookmark,
   Check,
   Clock,
+  Download,
   Lock,
   MessageSquare,
   Pencil,
   Plus,
   Search,
+  Send,
   Trash2,
 } from 'lucide-react';
 import { t } from '../i18n';
@@ -16,7 +19,12 @@ import {
   type PromptTask,
   type UserProfile,
 } from '../types';
-import { formatDateTime, getCategoryKey, getPriorityKey } from '../utils';
+import {
+  downloadMarkdownFile,
+  formatDateTime,
+  getCategoryKey,
+  getPriorityKey,
+} from '../utils';
 import { PromptPreview } from './PromptPreview';
 
 interface PromptListProps {
@@ -29,11 +37,13 @@ interface PromptListProps {
   onOpenNew: () => void;
   onEdit: (prompt: PromptTask) => void;
   onToggleStatus: (prompt: PromptTask) => Promise<void>;
+  onPublishDraft: (prompt: PromptTask) => Promise<void>;
+  onMoveToDraft: (prompt: PromptTask) => Promise<void>;
   onSaveChiefNote: (prompt: PromptTask, note: string) => Promise<void>;
   onDelete: (prompt: PromptTask) => Promise<void>;
 }
 
-type StatusFilter = 'all' | 'pending' | 'done';
+type StatusFilter = 'all' | 'draft' | 'pending' | 'done';
 
 export function PromptList({
   locale,
@@ -45,6 +55,8 @@ export function PromptList({
   onOpenNew,
   onEdit,
   onToggleStatus,
+  onPublishDraft,
+  onMoveToDraft,
   onSaveChiefNote,
   onDelete,
 }: PromptListProps) {
@@ -58,19 +70,21 @@ export function PromptList({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const stats = useMemo(() => {
-    const total = prompts.length;
+    const drafts = prompts.filter((p) => p.status === 'draft').length;
     const done = prompts.filter((p) => p.status === 'done').length;
+    const pending = prompts.filter((p) => p.status === 'pending').length;
     return {
-      total,
+      total: pending + done,
+      drafts,
+      pending,
       done,
-      pending: total - done,
     };
   }, [prompts]);
 
   const authors = useMemo(() => {
     const map = new Map<string, string>();
     prompts.forEach((p) => {
-      if (!map.has(p.authorId)) {
+      if (p.status !== 'draft' && !map.has(p.authorId)) {
         map.set(p.authorId, p.authorName);
       }
     });
@@ -80,8 +94,14 @@ export function PromptList({
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return prompts.filter((p) => {
-      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
-      if (isChief && authorFilter !== 'all' && p.authorId !== authorFilter) return false;
+      if (statusFilter === 'all') {
+        if (p.status === 'draft') return false;
+      } else if (p.status !== statusFilter) {
+        return false;
+      }
+      if (isChief && statusFilter !== 'draft' && authorFilter !== 'all' && p.authorId !== authorFilter) {
+        return false;
+      }
       if (
         q &&
         !p.title.toLowerCase().includes(q) &&
@@ -145,9 +165,9 @@ export function PromptList({
         </button>
       </div>
 
-      {/* KPI Strip — flat hairline dividers, zero nested cards */}
+      {/* KPI Strip */}
       <div
-        className={`grid grid-cols-2 ${isChief ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} bg-[#24282E] border border-[#343942] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#343942]`}
+        className={`grid grid-cols-2 ${isChief ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} bg-[#24282E] border border-[#343942] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#343942]`}
       >
         <div className="px-5 py-4">
           <div className="text-xs text-[#9AA3AE] mb-1">{t('statTotal', locale)}</div>
@@ -167,8 +187,14 @@ export function PromptList({
             {stats.done}
           </div>
         </div>
+        <div className="px-5 py-4 border-l border-[#343942] lg:border-l-0">
+          <div className="text-xs text-[#9AA3AE] mb-1">{t('statDrafts', locale)}</div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#D8DEE9]">
+            {stats.drafts}
+          </div>
+        </div>
         {isChief && (
-          <div className="px-5 py-4 border-l border-[#343942] lg:border-l-0">
+          <div className="px-5 py-4 col-span-2 lg:col-span-1">
             <div className="text-xs text-[#9AA3AE] mb-1">{t('statPrompters', locale)}</div>
             <div className="font-mono text-2xl font-semibold tabular-nums text-[#ECEFF4]">
               {promptersCount}
@@ -180,12 +206,18 @@ export function PromptList({
       {/* Toolbar: Segmented Filter + Search + Author Filter */}
       <div className="flex flex-col md:flex-row md:items-center gap-3">
         <div
-          className="inline-flex items-center p-1 bg-[#24282E] border border-[#343942] rounded-[3px] shrink-0"
+          className="inline-flex items-center p-1 bg-[#24282E] border border-[#343942] rounded-[3px] shrink-0 overflow-x-auto"
           role="tablist"
         >
-          {(['all', 'pending', 'done'] as StatusFilter[]).map((key) => {
+          {(['all', 'pending', 'done', 'draft'] as StatusFilter[]).map((key) => {
             const labelKey =
-              key === 'all' ? 'filterAll' : key === 'pending' ? 'filterPending' : 'filterDone';
+              key === 'all'
+                ? 'filterAll'
+                : key === 'pending'
+                  ? 'filterPending'
+                  : key === 'done'
+                    ? 'filterDone'
+                    : 'filterDrafts';
             const active = statusFilter === key;
             return (
               <button
@@ -194,13 +226,22 @@ export function PromptList({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusFilter(key)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                   active
                     ? 'bg-[#E08E26] text-[#181A1D]'
                     : 'text-[#9AA3AE] hover:text-[#ECEFF4]'
                 }`}
               >
-                {t(labelKey, locale)}
+                <span>{t(labelKey, locale)}</span>
+                {key === 'draft' && stats.drafts > 0 && (
+                  <span
+                    className={`font-mono tabular-nums text-[11px] ${
+                      active ? 'text-[#181A1D]/80' : 'text-[#7D8794]'
+                    }`}
+                  >
+                    {stats.drafts}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -220,7 +261,7 @@ export function PromptList({
           />
         </div>
 
-        {isChief && authors.length > 0 && (
+        {isChief && statusFilter !== 'draft' && authors.length > 0 && (
           <select
             value={authorFilter}
             onChange={(e) => setAuthorFilter(e.target.value)}
@@ -282,20 +323,32 @@ export function PromptList({
       ) : (
         <div className="bg-[#24282E] border border-[#343942] rounded-[4px] divide-y divide-[#343942]">
           {filtered.map((prompt) => {
+            const isDraft = prompt.status === 'draft';
             const isDone = prompt.status === 'done';
+            const isOwn = prompt.authorId === profile.uid;
             const isBusy = busyId === prompt.id;
-            const canEditOrDelete = isChief || (prompt.authorId === profile.uid && !isDone);
+            const canEditOrDelete =
+              (isChief && !isDraft) || (isOwn && (isDraft || !isDone));
             const isNoteOpen = noteOpenId === prompt.id;
             const isConfirmDelete = confirmDeleteId === prompt.id;
 
             return (
               <article
                 key={prompt.id}
-                className={`p-5 transition-colors ${isDone ? 'bg-[#1E2227]' : 'hover:bg-[#282D34]'}`}
+                className={`p-5 transition-colors ${
+                  isDone ? 'bg-[#1E2227]' : isDraft ? 'bg-[#20242A]' : 'hover:bg-[#282D34]'
+                }`}
               >
                 <div className="flex items-start gap-4">
-                  {/* Checkmark toggle (Chief interactive, Prompter status indicator) */}
-                  {isChief ? (
+                  {/* Status Icon / Checkmark Toggle */}
+                  {isDraft ? (
+                    <div
+                      className="mt-0.5 w-6 h-6 shrink-0 rounded-[2px] border bg-[#181A1D] border-[#525A66] text-[#9AA3AE] flex items-center justify-center"
+                      title={t('statusDraft', locale)}
+                    >
+                      <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
+                  ) : isChief ? (
                     <button
                       type="button"
                       disabled={isBusy}
@@ -340,22 +393,32 @@ export function PromptList({
 
                       <span
                         className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
-                          isDone ? 'text-[#3DA86D]' : 'text-[#E08E26]'
+                          isDone
+                            ? 'text-[#3DA86D]'
+                            : isDraft
+                              ? 'text-[#9AA3AE]'
+                              : 'text-[#E08E26]'
                         }`}
                       >
-                        {isDone ? t('statusDone', locale) : t('statusPending', locale)}
+                        {isDone
+                          ? t('statusDone', locale)
+                          : isDraft
+                            ? t('statusDraft', locale)
+                            : t('statusPending', locale)}
                       </span>
                     </div>
 
                     {/* Body */}
-                    <div className="mb-3">
-                      <PromptPreview
-                        content={prompt.content}
-                        locale={locale}
-                        compact
-                        muted={isDone}
-                      />
-                    </div>
+                    {prompt.content.trim() && (
+                      <div className="mb-3">
+                        <PromptPreview
+                          content={prompt.content}
+                          locale={locale}
+                          compact
+                          muted={isDone}
+                        />
+                      </div>
+                    )}
 
                     {/* Clean Unboxed Metadata */}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#9AA3AE]">
@@ -376,7 +439,7 @@ export function PromptList({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">
-                        {formatDateTime(prompt.createdAt, locale)}
+                        {formatDateTime(prompt.updatedAt ?? prompt.createdAt, locale)}
                       </span>
                       {isDone && prompt.completedAt && (
                         <>
@@ -398,7 +461,7 @@ export function PromptList({
                     </div>
 
                     {/* Existing Chief Note */}
-                    {prompt.chiefNote && !isNoteOpen && (
+                    {!isDraft && prompt.chiefNote && !isNoteOpen && (
                       <div className="mt-3 px-3 py-2 bg-[#181A1D] border border-[#343942] rounded-[2px] text-xs text-[#D8DEE9] max-w-3xl">
                         <span className="font-semibold text-[#E08E26] mr-2">
                           {t('labelChiefNotePrefix', locale)}:
@@ -408,7 +471,7 @@ export function PromptList({
                     )}
 
                     {/* Inline Chief Note Editor */}
-                    {isChief && isNoteOpen && (
+                    {isChief && !isDraft && isNoteOpen && (
                       <div className="mt-3 p-3 bg-[#181A1D] border border-[#343942] rounded-[2px] max-w-2xl space-y-2.5">
                         <div className="flex items-center justify-between">
                           <label
@@ -423,7 +486,7 @@ export function PromptList({
                         </div>
                         <textarea
                           id={`note-${prompt.id}`}
-                          rows={2}
+                          rows={3}
                           value={noteDraft}
                           onChange={(e) => setNoteDraft(e.target.value)}
                           maxLength={LIMITS.CHIEF_NOTE_MAX}
@@ -454,9 +517,35 @@ export function PromptList({
                     )}
 
                     {/* Action Row */}
-                    {(isChief || canEditOrDelete) && (
-                      <div className="mt-3 pt-2.5 border-t border-[#343942]/70 flex flex-wrap items-center gap-2">
-                        {isChief && (
+                    <div className="mt-3 pt-2.5 border-t border-[#343942]/70 flex flex-wrap items-center gap-2">
+                      {isDraft && isOwn && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onEdit(prompt)}
+                            className="h-7 px-2.5 text-xs font-semibold text-[#181A1D] bg-[#E08E26] hover:bg-[#F09D34] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('editorContinueWriting', locale)}</span>
+                          </button>
+                          {prompt.title.trim().length >= LIMITS.TITLE_MIN &&
+                            prompt.content.trim().length >= LIMITS.CONTENT_MIN && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void onPublishDraft(prompt)}
+                                className="h-7 px-2.5 text-xs font-medium text-[#D8DEE9] bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] hover:text-[#E08E26] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                              >
+                                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{t('editorPublishDraft', locale)}</span>
+                              </button>
+                            )}
+                        </>
+                      )}
+
+                      {!isDraft && isChief && (
+                        <>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -465,8 +554,6 @@ export function PromptList({
                           >
                             {isDone ? t('actionReopen', locale) : t('actionMarkDone', locale)}
                           </button>
-                        )}
-                        {isChief && (
                           <button
                             type="button"
                             disabled={isBusy}
@@ -476,53 +563,77 @@ export function PromptList({
                             <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t('actionAddNote', locale)}</span>
                           </button>
-                        )}
-                        {canEditOrDelete && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onEdit(prompt)}
-                            className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#ECEFF4] bg-transparent border border-transparent hover:border-[#343942] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                          >
-                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{t('actionEdit', locale)}</span>
-                          </button>
-                        )}
-                        {canEditOrDelete &&
-                          (isConfirmDelete ? (
-                            <div className="inline-flex items-center gap-1.5 ml-auto">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={async () => {
-                                  await onDelete(prompt);
-                                  setConfirmDeleteId(null);
-                                }}
-                                className="h-7 px-2.5 text-xs font-semibold text-[#181A1D] bg-[#D9534F] hover:bg-[#E56864] rounded-[2px] cursor-pointer whitespace-nowrap disabled:opacity-50"
-                              >
-                                {t('actionConfirmDelete', locale)}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="h-7 px-2.5 text-xs font-medium text-[#D8DEE9] bg-[#181A1D] border border-[#343942] rounded-[2px] cursor-pointer whitespace-nowrap"
-                              >
-                                {t('actionCancel', locale)}
-                              </button>
-                            </div>
-                          ) : (
+                        </>
+                      )}
+
+                      {!isDraft && isOwn && !isDone && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onMoveToDraft(prompt)}
+                          className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#ECEFF4] bg-transparent border border-transparent hover:border-[#343942] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t('editorMoveToDraft', locale)}</span>
+                        </button>
+                      )}
+
+                      {!isDraft && canEditOrDelete && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onEdit(prompt)}
+                          className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#ECEFF4] bg-transparent border border-transparent hover:border-[#343942] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t('actionEdit', locale)}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => downloadMarkdownFile(prompt.title, prompt.content)}
+                        title={t('editorDownloadFile', locale)}
+                        className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#ECEFF4] bg-transparent border border-transparent hover:border-[#343942] rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">.md</span>
+                      </button>
+
+                      {canEditOrDelete &&
+                        (isConfirmDelete ? (
+                          <div className="inline-flex items-center gap-1.5 ml-auto">
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => setConfirmDeleteId(prompt.id)}
-                              className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#E87A76] bg-transparent border border-transparent hover:border-[#D9534F]/50 rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer ml-auto whitespace-nowrap"
+                              onClick={async () => {
+                                await onDelete(prompt);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="h-7 px-2.5 text-xs font-semibold text-[#181A1D] bg-[#D9534F] hover:bg-[#E56864] rounded-[2px] cursor-pointer whitespace-nowrap disabled:opacity-50"
                             >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>{t('actionDelete', locale)}</span>
+                              {t('actionConfirmDelete', locale)}
                             </button>
-                          ))}
-                      </div>
-                    )}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="h-7 px-2.5 text-xs font-medium text-[#D8DEE9] bg-[#181A1D] border border-[#343942] rounded-[2px] cursor-pointer whitespace-nowrap"
+                            >
+                              {t('actionCancel', locale)}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(prompt.id)}
+                            className="h-7 px-2.5 text-xs font-medium text-[#9AA3AE] hover:text-[#E87A76] bg-transparent border border-transparent hover:border-[#D9534F]/50 rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer ml-auto whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('actionDelete', locale)}</span>
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 </div>
               </article>

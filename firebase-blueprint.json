@@ -84,14 +84,14 @@
         "title": {
           "type": "string",
           "description": "Short descriptive title of the prompt task.",
-          "minLength": 2,
-          "maxLength": 120
+          "minLength": 1,
+          "maxLength": 200
         },
         "content": {
           "type": "string",
           "description": "Full prompt text or specification.",
-          "minLength": 5,
-          "maxLength": 2000
+          "minLength": 0,
+          "maxLength": 50000
         },
         "category": {
           "type": "string",
@@ -106,13 +106,13 @@
         "status": {
           "type": "string",
           "description": "Current completion status.",
-          "enum": ["pending", "done"]
+          "enum": ["draft", "pending", "done"]
         },
         "chiefNote": {
           "type": "string",
           "description": "Optional note left by the chief.",
           "minLength": 0,
-          "maxLength": 500
+          "maxLength": 2000
         },
         "completedAt": {
           "type": "string",

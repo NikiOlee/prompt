@@ -14,12 +14,13 @@ import {
   getDocs,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  type QuerySnapshot,
+  type DocumentData,
   type Timestamp,
 } from 'firebase/firestore';
 import { LogOut, ShieldAlert } from 'lucide-react';
@@ -192,7 +193,7 @@ function WorkspaceApp() {
     }
   }, [profile, isChief, activeTab]);
 
-  // Real-time prompts subscription (gated on authReady + uid + role)
+  // Real-time prompts subscription (Chief sees all published + own drafts; Prompter sees own all)
   useEffect(() => {
     if (!authReady || !user || !profile) return;
     if (!isChief && !isPrompter) {
@@ -202,46 +203,104 @@ function WorkspaceApp() {
     }
 
     setPromptsLoading(true);
-    const q = isChief
-      ? query(collection(db, 'prompts'), orderBy('createdAt', 'desc'), limit(100))
-      : query(collection(db, 'prompts'), where('authorId', '==', user.uid), limit(100));
+    const mapDocs = (snapshot: QuerySnapshot<DocumentData>): PromptTask[] =>
+      snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawStatus = data.status;
+        const status: PromptTask['status'] =
+          rawStatus === 'done' ? 'done' : rawStatus === 'draft' ? 'draft' : 'pending';
+        return {
+          id: d.id,
+          authorId: String(data.authorId ?? ''),
+          authorName: String(data.authorName ?? ''),
+          title: String(data.title ?? ''),
+          content: String(data.content ?? ''),
+          category: (data.category as PromptCategory) || 'other',
+          priority: (data.priority as PromptPriority) || 'normal',
+          status,
+          chiefNote: String(data.chiefNote ?? ''),
+          completedAt: (data.completedAt as Timestamp | null) ?? null,
+          createdAt: (data.createdAt as Timestamp | null) ?? null,
+          updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+        };
+      });
 
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const next: PromptTask[] = snapshot.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            authorId: String(data.authorId ?? ''),
-            authorName: String(data.authorName ?? ''),
-            title: String(data.title ?? ''),
-            content: String(data.content ?? ''),
-            category: (data.category as PromptCategory) || 'other',
-            priority: (data.priority as PromptPriority) || 'normal',
-            status: data.status === 'done' ? 'done' : 'pending',
-            chiefNote: String(data.chiefNote ?? ''),
-            completedAt: (data.completedAt as Timestamp | null) ?? null,
-            createdAt: (data.createdAt as Timestamp | null) ?? null,
-            updatedAt: (data.updatedAt as Timestamp | null) ?? null,
-          };
-        });
-        if (!isChief) {
-          next.sort((a, b) => {
-            const ta = a.createdAt?.toMillis() ?? 0;
-            const tb = b.createdAt?.toMillis() ?? 0;
-            return tb - ta;
-          });
-        }
-        setPrompts(next);
+    const sortByLatest = (items: PromptTask[]): PromptTask[] =>
+      items.sort((a, b) => {
+        const ta = a.updatedAt?.toMillis() ?? a.createdAt?.toMillis() ?? 0;
+        const tb = b.updatedAt?.toMillis() ?? b.createdAt?.toMillis() ?? 0;
+        return tb - ta;
+      });
+
+    if (!isChief) {
+      const ownQuery = query(
+        collection(db, 'prompts'),
+        where('authorId', '==', user.uid),
+        limit(100),
+      );
+      const unsubscribe = onSnapshot(
+        ownQuery,
+        (snapshot) => {
+          setPrompts(sortByLatest(mapDocs(snapshot)));
+          setPromptsLoading(false);
+        },
+        (error) => {
+          setPromptsLoading(false);
+          handleFirestoreError(error, OperationType.LIST, 'prompts');
+        },
+      );
+      return unsubscribe;
+    }
+
+    let publishedList: PromptTask[] = [];
+    let ownList: PromptTask[] = [];
+    let publishedReady = false;
+    let ownReady = false;
+
+    const flushMerged = () => {
+      const merged = new Map<string, PromptTask>();
+      publishedList.forEach((p) => merged.set(p.id, p));
+      ownList.forEach((p) => merged.set(p.id, p));
+      setPrompts(sortByLatest(Array.from(merged.values())));
+      if (publishedReady && ownReady) {
         setPromptsLoading(false);
+      }
+    };
+
+    const unsubPublished = onSnapshot(
+      query(
+        collection(db, 'prompts'),
+        where('status', 'in', ['pending', 'done']),
+        limit(100),
+      ),
+      (snapshot) => {
+        publishedList = mapDocs(snapshot);
+        publishedReady = true;
+        flushMerged();
       },
       (error) => {
         setPromptsLoading(false);
         handleFirestoreError(error, OperationType.LIST, 'prompts');
       },
     );
-    return unsubscribe;
+
+    const unsubOwn = onSnapshot(
+      query(collection(db, 'prompts'), where('authorId', '==', user.uid), limit(100)),
+      (snapshot) => {
+        ownList = mapDocs(snapshot);
+        ownReady = true;
+        flushMerged();
+      },
+      (error) => {
+        setPromptsLoading(false);
+        handleFirestoreError(error, OperationType.LIST, 'prompts');
+      },
+    );
+
+    return () => {
+      unsubPublished();
+      unsubOwn();
+    };
   }, [authReady, user, profile, isChief, isPrompter]);
 
   // Real-time users subscription (Chief only)
@@ -370,12 +429,15 @@ function WorkspaceApp() {
     content: string;
     category: PromptCategory;
     priority: PromptPriority;
+    status: 'draft' | 'pending';
   }) => {
     if (!user || !profile) return;
     setModalBusy(true);
     try {
       if (editingPrompt) {
-        await updateDoc(doc(db, 'prompts', editingPrompt.id), {
+        const nextStatus =
+          editingPrompt.status === 'done' ? 'done' : payload.status;
+        const updateFields: Record<string, unknown> = {
           title: payload.title,
           content: payload.content,
           category: payload.category,
@@ -385,8 +447,18 @@ function WorkspaceApp() {
               ? profile.displayName
               : editingPrompt.authorName,
           updatedAt: serverTimestamp(),
-        });
-        showToast(t('toastPromptUpdated', locale));
+        };
+        if (editingPrompt.authorId === user.uid && editingPrompt.status !== 'done') {
+          updateFields.status = nextStatus;
+        }
+        await updateDoc(doc(db, 'prompts', editingPrompt.id), updateFields);
+        if (editingPrompt.status === 'draft' && nextStatus === 'pending') {
+          showToast(t('toastDraftPublished', locale));
+        } else if (nextStatus === 'draft') {
+          showToast(t('toastDraftSaved', locale));
+        } else {
+          showToast(t('toastPromptUpdated', locale));
+        }
       } else {
         await addDoc(collection(db, 'prompts'), {
           authorId: user.uid,
@@ -395,13 +467,17 @@ function WorkspaceApp() {
           content: payload.content,
           category: payload.category,
           priority: payload.priority,
-          status: 'pending',
+          status: payload.status,
           chiefNote: '',
           completedAt: null,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        showToast(t('toastPromptCreated', locale));
+        showToast(
+          payload.status === 'draft'
+            ? t('toastDraftSaved', locale)
+            : t('toastPromptCreated', locale),
+        );
       }
       setModalOpen(false);
       setEditingPrompt(null);
@@ -414,6 +490,38 @@ function WorkspaceApp() {
       );
     } finally {
       setModalBusy(false);
+    }
+  };
+
+  const handlePublishDraft = async (prompt: PromptTask) => {
+    setBusyPromptId(prompt.id);
+    try {
+      await updateDoc(doc(db, 'prompts', prompt.id), {
+        status: 'pending',
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t('toastDraftPublished', locale));
+    } catch (error) {
+      showToast(t('errorSaveFailed', locale), 'error');
+      handleFirestoreError(error, OperationType.UPDATE, `prompts/${prompt.id}`);
+    } finally {
+      setBusyPromptId(null);
+    }
+  };
+
+  const handleMoveToDraft = async (prompt: PromptTask) => {
+    setBusyPromptId(prompt.id);
+    try {
+      await updateDoc(doc(db, 'prompts', prompt.id), {
+        status: 'draft',
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t('toastDraftMoved', locale));
+    } catch (error) {
+      showToast(t('errorSaveFailed', locale), 'error');
+      handleFirestoreError(error, OperationType.UPDATE, `prompts/${prompt.id}`);
+    } finally {
+      setBusyPromptId(null);
     }
   };
 
@@ -637,6 +745,8 @@ function WorkspaceApp() {
                 setModalOpen(true);
               }}
               onToggleStatus={handleTogglePromptStatus}
+              onPublishDraft={handlePublishDraft}
+              onMoveToDraft={handleMoveToDraft}
               onSaveChiefNote={handleSaveChiefNote}
               onDelete={handleDeletePrompt}
             />
@@ -693,6 +803,7 @@ function WorkspaceApp() {
       <PromptFormModal
         locale={locale}
         isOpen={modalOpen}
+        currentUid={user.uid}
         editingPrompt={editingPrompt}
         busy={modalBusy}
         onClose={() => {

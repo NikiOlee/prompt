@@ -14,7 +14,7 @@ export type PromptCategory =
 
 export type PromptPriority = 'low' | 'normal' | 'urgent';
 
-export type PromptStatus = 'pending' | 'done';
+export type PromptStatus = 'draft' | 'pending' | 'done';
 
 export interface UserProfile {
   uid: string;
@@ -45,17 +45,18 @@ export interface PromptTask {
   updatedAt: Timestamp | null;
 }
 
-export const APP_VERSION = 'v0.3.0';
+export const APP_VERSION = 'v0.4.0';
 export const CHIEF_EMAIL = 'nikitakorch08@gmail.com';
 
 export const LIMITS = {
   DISPLAY_NAME_MIN: 2,
   DISPLAY_NAME_MAX: 40,
   TITLE_MIN: 2,
-  TITLE_MAX: 120,
+  TITLE_DRAFT_MIN: 1,
+  TITLE_MAX: 200,
   CONTENT_MIN: 5,
-  CONTENT_MAX: 2000,
-  CHIEF_NOTE_MAX: 500,
+  CONTENT_MAX: 50000,
+  CHIEF_NOTE_MAX: 2000,
 } as const;
 
 export const CATEGORIES: readonly PromptCategory[] = [

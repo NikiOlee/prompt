@@ -71,12 +71,15 @@ export const DICTIONARY = {
   rolePrompter: { ru: 'Промптер', en: 'Prompter' },
   roleMember: { ru: 'Участник', en: 'Member' },
 
+  statusDraft: { ru: 'Черновик', en: 'Draft' },
   statusPending: { ru: 'В очереди', en: 'Pending' },
   statusDone: { ru: 'Выполнено', en: 'Done' },
 
   filterAll: { ru: 'Все', en: 'All' },
+  filterDrafts: { ru: 'Черновики', en: 'Drafts' },
   filterPending: { ru: 'В очереди', en: 'Pending' },
   filterDone: { ru: 'Выполнено', en: 'Done' },
+  statDrafts: { ru: 'Черновики', en: 'Drafts' },
   searchPlaceholder: { ru: 'Поиск по заголовку или тексту...', en: 'Search title or prompt text...' },
   filterAuthorAll: { ru: 'Все авторы', en: 'All authors' },
 
@@ -139,16 +142,20 @@ export const DICTIONARY = {
     en: 'e.g. shipped in v0.1.1 or needs clarification...',
   },
   validationTitle: {
-    ru: 'Заголовок должен быть от 2 до 120 символов.',
-    en: 'Title must be between 2 and 120 characters.',
+    ru: 'Заголовок должен быть от 2 до 200 символов.',
+    en: 'Title must be between 2 and 200 characters.',
+  },
+  validationDraftTitle: {
+    ru: 'Укажите хотя бы название для сохранения черновика.',
+    en: 'Enter at least a title to save a draft.',
   },
   validationContent: {
-    ru: 'Текст промпта должен быть от 5 до 2000 символов.',
-    en: 'Prompt text must be between 5 and 2000 characters.',
+    ru: 'Текст промпта должен быть от 5 до 50 000 символов.',
+    en: 'Prompt text must be between 5 and 50,000 characters.',
   },
   validationNote: {
-    ru: 'Заметка не должна превышать 500 символов.',
-    en: 'Note cannot exceed 500 characters.',
+    ru: 'Заметка не должна превышать 2000 символов.',
+    en: 'Note cannot exceed 2,000 characters.',
   },
 
   catGameplay: { ru: 'Геймплей', en: 'Gameplay' },
@@ -266,6 +273,28 @@ export const DICTIONARY = {
   editorCloseTitle: { ru: 'Закрыть (Esc)', en: 'Close (Esc)' },
   editorSectionSettings: { ru: 'Параметры задачи', en: 'Task settings' },
   editorSectionCounters: { ru: 'Объём', en: 'Length' },
+  editorSaveDraft: { ru: 'Сохранить черновик', en: 'Save draft' },
+  editorPublishDraft: { ru: 'Отправить в очередь', en: 'Send to queue' },
+  editorContinueWriting: { ru: 'Продолжить', en: 'Continue' },
+  editorMoveToDraft: { ru: 'В черновики', en: 'Move to drafts' },
+  editorUploadFile: { ru: 'Загрузить файл', en: 'Import file' },
+  editorDownloadFile: { ru: 'Скачать .md', en: 'Download .md' },
+  editorDropHint: {
+    ru: 'Отпустите текстовый файл (.md, .txt, код), чтобы загрузить его в редактор',
+    en: 'Drop a text file (.md, .txt, code) to load it into the editor',
+  },
+  editorFileLoaded: { ru: 'Файл загружен в редактор', en: 'File loaded into editor' },
+  editorFileTruncated: {
+    ru: 'Файл обрезан до 50 000 символов',
+    en: 'File truncated to 50,000 characters',
+  },
+  editorFileError: {
+    ru: 'Не удалось прочитать файл. Поддерживаются текстовые файлы (.md, .txt, код).',
+    en: 'Could not read file. Only text files (.md, .txt, code) are supported.',
+  },
+  toastDraftSaved: { ru: 'Черновик сохранён в аккаунт', en: 'Draft saved to account' },
+  toastDraftMoved: { ru: 'Промпт перенесён в черновики', en: 'Moved back to drafts' },
+  toastDraftPublished: { ru: 'Черновик отправлен в очередь', en: 'Draft sent to queue' },
 } as const;
 
 export type DictKey = keyof typeof DICTIONARY;

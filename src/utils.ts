@@ -69,3 +69,23 @@ export function getRoleKey(role: UserRole): DictKey {
       return 'roleMember';
   }
 }
+
+export function downloadMarkdownFile(title: string, content: string): void {
+  const cleanTitle = title.trim() || 'prompt';
+  const safeBase = cleanTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9а-яё_-]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'prompt';
+  const fileText = title.trim() ? `# ${title.trim()}\n\n${content}` : content;
+  const blob = new Blob([fileText], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${safeBase}.md`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
