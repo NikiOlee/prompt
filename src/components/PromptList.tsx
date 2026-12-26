@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
   Clock,
+  Copy,
   Download,
   Image as ImageIcon,
   Loader2,
@@ -86,11 +87,56 @@ export function PromptList({
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const [expandedImages, setExpandedImages] = useState<Record<string, boolean>>({});
   const [lightboxState, setLightboxState] = useState<{
     items: LightboxImageItem[];
     index: number;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyPrompt = async (prompt: PromptTask) => {
+    const fullText = prompt.title.trim()
+      ? `${prompt.title.trim()}\n\n${prompt.content}`
+      : prompt.content;
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      ok = true;
+    } catch {
+      try {
+        const helper = document.createElement('textarea');
+        helper.value = fullText;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(helper);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopiedId(prompt.id);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedId((prev) => (prev === prompt.id ? null : prev));
+        copyTimerRef.current = null;
+      }, 1800);
+    }
+  };
 
   const toggleImages = (promptId: string) => {
     const nextOpen = !expandedImages[promptId];
@@ -832,6 +878,30 @@ export function PromptList({
                           <span>{t('actionEdit', locale)}</span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPrompt(prompt)}
+                        title={t('actionCopyPromptTitle', locale)}
+                        aria-label={t('actionCopyPromptTitle', locale)}
+                        className={`h-7 px-2.5 text-xs font-medium bg-transparent border border-transparent rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                          copiedId === prompt.id
+                            ? 'text-[#3DA86D] border-[#3DA86D]/50 bg-[#3DA86D]/10'
+                            : 'text-[#9AA3AE] hover:text-[#ECEFF4] hover:border-[#343942]'
+                        }`}
+                      >
+                        {copiedId === prompt.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('editorToolCopied', locale)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('actionCopyPrompt', locale)}</span>
+                          </>
+                        )}
+                      </button>
 
                       <button
                         type="button"

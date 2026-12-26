@@ -28,6 +28,8 @@ export const DICTIONARY = {
   actionAddNote: { ru: 'Заметка', en: 'Note' },
   actionRetry: { ru: 'Повторить', en: 'Retry' },
   actionClearFilters: { ru: 'Сбросить фильтры', en: 'Clear filters' },
+  actionCopyPrompt: { ru: 'Копировать', en: 'Copy' },
+  actionCopyPromptTitle: { ru: 'Скопировать промпт', en: 'Copy prompt' },
   langToggle: { ru: 'EN', en: 'RU' },
   langLabel: { ru: 'Сменить язык на английский', en: 'Switch language to Russian' },
 
