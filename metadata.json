@@ -1,6 +1,6 @@
 {
-  "name": "Iron&Sly Prompt Desk",
-  "description": "Tactical prompt queue and role-management workspace for the Iron&Sly (IronSky) team.",
+  "name": "Iron&Sky Prompt Desk",
+  "description": "Tactical prompt queue and role-management workspace for the Iron&Sky (IronSky) team.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,7 +1,7 @@
 import type { Locale } from './types';
 
 export const DICTIONARY = {
-  appName: { ru: 'Iron&Sly Prompt Desk', en: 'Iron&Sly Prompt Desk' },
+  appName: { ru: 'Iron&Sky Prompt Desk', en: 'Iron&Sky Prompt Desk' },
   appSubtitle: {
     ru: 'Очередь промптов и управление ролями команды',
     en: 'Prompt queue and team role management',
@@ -332,8 +332,8 @@ export const DICTIONARY = {
     en: '## Goal\nBriefly describe what needs to be built or fixed.\n\n## Details\n- Exact area of the game or interface\n- Expected behavior after the change\n\n## Acceptance Criteria\n1. Clear check item 1\n2. Clear check item 2\n',
   },
   editorTemplateDefaultTitle: {
-    ru: 'Новая задача Iron&Sly',
-    en: 'New Iron&Sly task',
+    ru: 'Новая задача Iron&Sky',
+    en: 'New Iron&Sky task',
   },
   editorCloseTitle: { ru: 'Закрыть (Esc)', en: 'Close (Esc)' },
   editorSectionSettings: { ru: 'Параметры задачи', en: 'Task settings' },

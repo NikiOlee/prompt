@@ -1,4 +1,4 @@
-# Security Specification — Iron&Sly Prompt Desk
+# Security Specification — Iron&Sky Prompt Desk
 
 ## Data Invariants
 1. **Unverified or Signed-Out Rejection**: Every read/write requires `request.auth != null && request.auth.token.email_verified == true`.
