@@ -9,17 +9,27 @@ import {
 } from 'react';
 import {
   ArrowLeft,
+  Bold,
   Check,
-  Code2,
+  Code,
+  Columns2,
   Copy,
   Eye,
+  FileCode2,
   FileText,
   Heading2,
+  Heading3,
+  Italic,
+  Link2,
   List,
+  ListChecks,
   ListOrdered,
+  Minus,
   PencilLine,
+  Quote,
   RotateCcw,
   Send,
+  Strikethrough,
   Type,
 } from 'lucide-react';
 import { t } from '../i18n';
@@ -36,6 +46,8 @@ import { getCategoryKey, getPriorityKey } from '../utils';
 import { PromptPreview } from './PromptPreview';
 
 const DRAFT_STORAGE_KEY = 'ironsky_prompt_draft';
+
+type EditorMode = 'write' | 'split' | 'preview';
 
 interface DraftData {
   title: string;
@@ -102,7 +114,7 @@ export function PromptFormModal({
   const [content, setContent] = useState('');
   const [category, setCategory] = useState<PromptCategory>('gameplay');
   const [priority, setPriority] = useState<PromptPriority>('normal');
-  const [mode, setMode] = useState<'write' | 'preview'>('write');
+  const [mode, setMode] = useState<EditorMode>('split');
   const [mono, setMono] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -111,10 +123,9 @@ export function PromptFormModal({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Initialize state when opened
   useEffect(() => {
     if (!isOpen) return;
-    setMode('write');
+    setMode(window.innerWidth >= 1024 ? 'split' : 'write');
     setError(null);
     setCopied(false);
 
@@ -152,7 +163,6 @@ export function PromptFormModal({
     return () => window.clearTimeout(focusTimer);
   }, [isOpen, editingPrompt]);
 
-  // Lock background scroll while full-screen editor is mounted
   useEffect(() => {
     if (!isOpen) return;
     const prev = document.body.style.overflow;
@@ -162,7 +172,6 @@ export function PromptFormModal({
     };
   }, [isOpen]);
 
-  // Autosave draft for new prompts
   useEffect(() => {
     if (!isOpen || editingPrompt) return;
     const hasText = title.trim().length > 0 || content.trim().length > 0;
@@ -195,7 +204,7 @@ export function PromptFormModal({
     }
     if (cleanContent.length < LIMITS.CONTENT_MIN || cleanContent.length > LIMITS.CONTENT_MAX) {
       setError(t('validationContent', locale));
-      setMode('write');
+      if (mode === 'preview') setMode('write');
       textareaRef.current?.focus();
       return;
     }
@@ -210,9 +219,99 @@ export function PromptFormModal({
       clearDraftStorage();
       setHasDraft(false);
     }
-  }, [title, content, category, priority, locale, onSave, editingPrompt]);
+  }, [title, content, category, priority, locale, onSave, editingPrompt, mode]);
 
-  // Global keyboard shortcuts (Escape, Ctrl/Cmd+Enter)
+  const wrapSelection = useCallback(
+    (prefix: string, suffix: string, placeholder: string) => {
+      if (mode === 'preview') setMode('write');
+      const el = textareaRef.current;
+      if (!el) {
+        setContent((prev) => `${prev}${prefix}${placeholder}${suffix}`.slice(0, LIMITS.CONTENT_MAX));
+        return;
+      }
+      const start = el.selectionStart ?? content.length;
+      const end = el.selectionEnd ?? content.length;
+      const selected = content.slice(start, end) || placeholder;
+      const before = content.slice(0, start);
+      const after = content.slice(end);
+      const inserted = `${prefix}${selected}${suffix}`;
+      const next = (before + inserted + after).slice(0, LIMITS.CONTENT_MAX);
+      setContent(next);
+      window.requestAnimationFrame(() => {
+        el.focus();
+        const selStart = Math.min(start + prefix.length, next.length);
+        const selEnd = Math.min(selStart + selected.length, next.length);
+        el.setSelectionRange(selStart, selEnd);
+      });
+    },
+    [content, mode],
+  );
+
+  const insertBlockPrefix = useCallback(
+    (prefix: string) => {
+      if (mode === 'preview') setMode('write');
+      const el = textareaRef.current;
+      if (!el) {
+        const sep = content && !content.endsWith('\n') ? '\n' : '';
+        setContent((content + sep + prefix).slice(0, LIMITS.CONTENT_MAX));
+        return;
+      }
+      const start = el.selectionStart ?? content.length;
+      const end = el.selectionEnd ?? content.length;
+      const before = content.slice(0, start);
+      const after = content.slice(end);
+      const selected = content.slice(start, end);
+      const needsNewline = before.length > 0 && !before.endsWith('\n');
+      const lead = needsNewline ? '\n' : '';
+      const inserted = selected
+        ? lead +
+          selected
+            .split('\n')
+            .map((line) => `${prefix}${line}`)
+            .join('\n')
+        : `${lead}${prefix}`;
+      const next = (before + inserted + after).slice(0, LIMITS.CONTENT_MAX);
+      setContent(next);
+      window.requestAnimationFrame(() => {
+        el.focus();
+        const pos = Math.min(start + inserted.length, next.length);
+        el.setSelectionRange(pos, pos);
+      });
+    },
+    [content, mode],
+  );
+
+  const insertRaw = useCallback(
+    (snippet: string, cursorBackOffset = 0) => {
+      if (mode === 'preview') setMode('write');
+      const el = textareaRef.current;
+      if (!el) {
+        setContent((prev) => (prev + snippet).slice(0, LIMITS.CONTENT_MAX));
+        return;
+      }
+      const start = el.selectionStart ?? content.length;
+      const end = el.selectionEnd ?? content.length;
+      const before = content.slice(0, start);
+      const after = content.slice(end);
+      const needsNewline = before.length > 0 && !before.endsWith('\n') && snippet.startsWith('\n');
+      const finalSnippet = needsNewline ? snippet : snippet.replace(/^\n/, '');
+      const next = (before + finalSnippet + after).slice(0, LIMITS.CONTENT_MAX);
+      setContent(next);
+      window.requestAnimationFrame(() => {
+        el.focus();
+        const pos = Math.max(0, Math.min(start + finalSnippet.length - cursorBackOffset, next.length));
+        el.setSelectionRange(pos, pos);
+      });
+    },
+    [content, mode],
+  );
+
+  const insertLink = useCallback(() => {
+    const label = t('editorPlaceholderLink', locale);
+    wrapSelection('[', '](https://)', label);
+  }, [locale, wrapSelection]);
+
+  // Global hotkeys
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
@@ -228,50 +327,46 @@ export function PromptFormModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, busy, onClose, submitForm]);
 
+  const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      insertRaw('  ');
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'b') {
+        e.preventDefault();
+        wrapSelection('**', '**', t('editorPlaceholderBold', locale));
+      } else if (k === 'i') {
+        e.preventDefault();
+        wrapSelection('*', '*', t('editorPlaceholderItalic', locale));
+      } else if (k === 'e') {
+        e.preventDefault();
+        wrapSelection('`', '`', t('editorPlaceholderCode', locale));
+      } else if (k === 'k') {
+        e.preventDefault();
+        insertLink();
+      }
+    }
+  };
+
   const stats = useMemo(() => {
     const trimmedContent = content.trim();
     const words = trimmedContent ? trimmedContent.split(/\s+/).length : 0;
     return {
       titleLen: title.trim().length,
       contentLen: trimmedContent.length,
-      rawContentLen: content.length,
       words,
     };
   }, [title, content]);
-
-  const insertAtCursor = (snippet: string, cursorOffset?: number) => {
-    setMode('write');
-    const el = textareaRef.current;
-    if (!el) {
-      setContent((prev) => (prev + snippet).slice(0, LIMITS.CONTENT_MAX));
-      return;
-    }
-    const start = el.selectionStart ?? content.length;
-    const end = el.selectionEnd ?? content.length;
-    const before = content.slice(0, start);
-    const after = content.slice(end);
-    const needsLeadingNewline =
-      before.length > 0 && !before.endsWith('\n') && snippet.startsWith('\n');
-    const finalSnippet = needsLeadingNewline ? snippet : snippet.replace(/^\n/, '');
-    const next = (before + finalSnippet + after).slice(0, LIMITS.CONTENT_MAX);
-    setContent(next);
-    window.requestAnimationFrame(() => {
-      el.focus();
-      const pos =
-        typeof cursorOffset === 'number'
-          ? start + finalSnippet.length - cursorOffset
-          : start + finalSnippet.length;
-      const safePos = Math.max(0, Math.min(pos, next.length));
-      el.setSelectionRange(safePos, safePos);
-    });
-  };
 
   const handleInsertTemplate = () => {
     const template = t('editorTemplateText', locale);
     if (!title.trim()) {
       setTitle(t('editorTemplateDefaultTitle', locale));
     }
-    setMode('write');
+    if (mode === 'preview') setMode('write');
     if (!content.trim()) {
       setContent(template.slice(0, LIMITS.CONTENT_MAX));
     } else {
@@ -303,13 +398,6 @@ export function PromptFormModal({
     titleInputRef.current?.focus();
   };
 
-  const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      insertAtCursor('  ');
-    }
-  };
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void submitForm();
@@ -319,6 +407,11 @@ export function PromptFormModal({
 
   const contentRatio = Math.min(100, Math.round((stats.contentLen / LIMITS.CONTENT_MAX) * 100));
   const titleRatio = Math.min(100, Math.round((stats.titleLen / LIMITS.TITLE_MAX) * 100));
+  const showWrite = mode === 'write' || mode === 'split';
+  const showPreview = mode === 'preview' || mode === 'split';
+
+  const toolBtnClass =
+    'h-7 w-7 text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0';
 
   return (
     <div
@@ -388,9 +481,9 @@ export function PromptFormModal({
         className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden"
       >
         {/* Left Writing Canvas */}
-        <section className="lg:col-span-8 xl:col-span-9 flex flex-col min-h-[60vh] lg:min-h-0 lg:overflow-hidden">
+        <section className="lg:col-span-9 xl:col-span-9 flex flex-col min-h-[65vh] lg:min-h-0 lg:overflow-hidden">
           {/* Title Input */}
-          <div className="px-5 lg:px-10 pt-6 pb-4 border-b border-[#343942] bg-[#181A1D]">
+          <div className="px-5 lg:px-8 pt-5 pb-3.5 border-b border-[#343942] bg-[#181A1D]">
             <input
               ref={titleInputRef}
               id="prompt-title"
@@ -400,21 +493,22 @@ export function PromptFormModal({
               maxLength={LIMITS.TITLE_MAX}
               placeholder={t('fieldTitlePlaceholder', locale)}
               aria-label={t('fieldTitle', locale)}
-              className="w-full bg-transparent font-display text-3xl lg:text-4xl font-bold tracking-wide text-[#ECEFF4] placeholder-[#525A66] outline-none"
+              className="w-full bg-transparent font-display text-3xl lg:text-[34px] font-bold tracking-wide text-[#ECEFF4] placeholder-[#525A66] outline-none"
             />
             {error && (
               <div
                 role="alert"
-                className="mt-3 px-3 py-2 bg-[#D9534F]/12 border border-[#D9534F]/50 rounded-[2px] text-xs text-[#F2B5B3]"
+                className="mt-2.5 px-3 py-2 bg-[#D9534F]/12 border border-[#D9534F]/50 rounded-[2px] text-xs text-[#F2B5B3]"
               >
                 {error}
               </div>
             )}
           </div>
 
-          {/* Formatting & Mode Toolbar */}
-          <div className="px-4 lg:px-10 py-2 border-b border-[#343942] bg-[#1E2126] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1">
+          {/* Markdown Formatting Toolbar */}
+          <div className="px-4 lg:px-8 py-2 border-b border-[#343942] bg-[#1E2126] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-0.5">
+              {/* View Mode Toggle: Write | Split | Preview */}
               <div
                 className="inline-flex items-center p-0.5 bg-[#181A1D] border border-[#343942] rounded-[2px] mr-2"
                 role="tablist"
@@ -424,75 +518,176 @@ export function PromptFormModal({
                   role="tab"
                   aria-selected={mode === 'write'}
                   onClick={() => setMode('write')}
-                  className={`h-7 px-2.5 text-xs font-semibold rounded-[2px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-6 px-2 text-xs font-semibold rounded-[2px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     mode === 'write'
                       ? 'bg-[#E08E26] text-[#181A1D]'
                       : 'text-[#9AA3AE] hover:text-[#ECEFF4]'
                   }`}
                 >
                   <PencilLine className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('editorModeWrite', locale)}</span>
+                  <span className="hidden sm:inline">{t('editorModeWrite', locale)}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'split'}
+                  onClick={() => setMode('split')}
+                  className={`hidden md:inline-flex h-6 px-2 text-xs font-semibold rounded-[2px] items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    mode === 'split'
+                      ? 'bg-[#E08E26] text-[#181A1D]'
+                      : 'text-[#9AA3AE] hover:text-[#ECEFF4]'
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('editorModeSplit', locale)}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'preview'}
                   onClick={() => setMode('preview')}
-                  className={`h-7 px-2.5 text-xs font-semibold rounded-[2px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-6 px-2 text-xs font-semibold rounded-[2px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     mode === 'preview'
                       ? 'bg-[#E08E26] text-[#181A1D]'
                       : 'text-[#9AA3AE] hover:text-[#ECEFF4]'
                   }`}
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('editorModePreview', locale)}</span>
+                  <span className="hidden sm:inline">{t('editorModePreview', locale)}</span>
                 </button>
               </div>
 
+              {/* Group 1: Text style */}
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n## ')}
+                onClick={() => wrapSelection('**', '**', t('editorPlaceholderBold', locale))}
+                title={t('editorToolBold', locale)}
+                aria-label={t('editorToolBold', locale)}
+                className={toolBtnClass}
+              >
+                <Bold className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('*', '*', t('editorPlaceholderItalic', locale))}
+                title={t('editorToolItalic', locale)}
+                aria-label={t('editorToolItalic', locale)}
+                className={toolBtnClass}
+              >
+                <Italic className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('~~', '~~', t('editorPlaceholderStrike', locale))}
+                title={t('editorToolStrike', locale)}
+                aria-label={t('editorToolStrike', locale)}
+                className={toolBtnClass}
+              >
+                <Strikethrough className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('`', '`', t('editorPlaceholderCode', locale))}
+                title={t('editorToolInlineCode', locale)}
+                aria-label={t('editorToolInlineCode', locale)}
+                className={toolBtnClass}
+              >
+                <Code className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={insertLink}
+                title={t('editorToolLink', locale)}
+                aria-label={t('editorToolLink', locale)}
+                className={toolBtnClass}
+              >
+                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <span className="w-px h-4 bg-[#343942] mx-1.5" aria-hidden="true" />
+
+              {/* Group 2: Headings & quote */}
+              <button
+                type="button"
+                onClick={() => insertBlockPrefix('## ')}
                 title={t('editorToolHeading', locale)}
                 aria-label={t('editorToolHeading', locale)}
-                className="h-7 px-2 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className={toolBtnClass}
               >
                 <Heading2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">{t('editorToolHeading', locale)}</span>
               </button>
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n- ')}
+                onClick={() => insertBlockPrefix('### ')}
+                title={t('editorToolSubheading', locale)}
+                aria-label={t('editorToolSubheading', locale)}
+                className={toolBtnClass}
+              >
+                <Heading3 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertBlockPrefix('> ')}
+                title={t('editorToolQuote', locale)}
+                aria-label={t('editorToolQuote', locale)}
+                className={toolBtnClass}
+              >
+                <Quote className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <span className="w-px h-4 bg-[#343942] mx-1.5" aria-hidden="true" />
+
+              {/* Group 3: Lists & blocks */}
+              <button
+                type="button"
+                onClick={() => insertBlockPrefix('- ')}
                 title={t('editorToolBullet', locale)}
                 aria-label={t('editorToolBullet', locale)}
-                className="h-7 px-2 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className={toolBtnClass}
               >
                 <List className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">{t('editorToolBullet', locale)}</span>
               </button>
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n1. ')}
+                onClick={() => insertBlockPrefix('1. ')}
                 title={t('editorToolNumbered', locale)}
                 aria-label={t('editorToolNumbered', locale)}
-                className="h-7 px-2 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className={toolBtnClass}
               >
                 <ListOrdered className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">{t('editorToolNumbered', locale)}</span>
               </button>
               <button
                 type="button"
-                onClick={() => insertAtCursor('\n```\n\n```\n', 5)}
+                onClick={() => insertBlockPrefix('- [ ] ')}
+                title={t('editorToolChecklist', locale)}
+                aria-label={t('editorToolChecklist', locale)}
+                className={toolBtnClass}
+              >
+                <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertRaw('\n```\n\n```\n', 5)}
                 title={t('editorToolCode', locale)}
                 aria-label={t('editorToolCode', locale)}
-                className="h-7 px-2 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className={toolBtnClass}
               >
-                <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">{t('editorToolCode', locale)}</span>
+                <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+              <button
+                type="button"
+                onClick={() => insertRaw('\n---\n')}
+                title={t('editorToolDivider', locale)}
+                aria-label={t('editorToolDivider', locale)}
+                className={toolBtnClass}
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
               <button
                 type="button"
                 onClick={handleInsertTemplate}
-                className="h-7 px-2.5 ml-1 text-xs font-medium text-[#E08E26] bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-7 px-2.5 ml-1.5 text-xs font-medium text-[#E08E26] bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t('editorToolTemplate', locale)}</span>
@@ -519,7 +714,7 @@ export function PromptFormModal({
                 type="button"
                 onClick={() => void handleCopy()}
                 disabled={!content.trim() && !title.trim()}
-                className="h-7 px-2.5 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] disabled:opacity-40 hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-7 px-2 text-xs text-[#9AA3AE] hover:text-[#ECEFF4] disabled:opacity-40 hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 {copied ? (
                   <>
@@ -529,43 +724,51 @@ export function PromptFormModal({
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('editorToolCopy', locale)}</span>
+                    <span className="hidden xl:inline">{t('editorToolCopy', locale)}</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          {/* Full-Height Textarea / Preview */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-5 lg:px-10 py-6 bg-[#181A1D]">
-            {mode === 'write' ? (
-              <textarea
-                ref={textareaRef}
-                id="prompt-content"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                maxLength={LIMITS.CONTENT_MAX}
-                placeholder={t('fieldContentPlaceholder', locale)}
-                aria-label={t('fieldContent', locale)}
-                className={`w-full h-full min-h-[360px] max-w-4xl bg-transparent text-[#ECEFF4] placeholder-[#525A66] leading-7 outline-none resize-none ${
-                  mono ? 'font-mono text-[14px]' : 'font-sans text-[15px] lg:text-[16px]'
-                }`}
-              />
-            ) : (
-              <PromptPreview content={content} locale={locale} />
+          {/* Editor / Split / Preview Area */}
+          <div
+            className={`flex-1 min-h-0 grid ${
+              mode === 'split' ? 'grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#343942]' : 'grid-cols-1'
+            } lg:overflow-hidden`}
+          >
+            {showWrite && (
+              <div className="min-h-[320px] lg:min-h-0 h-full overflow-y-auto px-5 lg:px-8 py-5 bg-[#181A1D]">
+                <textarea
+                  ref={textareaRef}
+                  id="prompt-content"
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  onKeyDown={handleTextareaKeyDown}
+                  maxLength={LIMITS.CONTENT_MAX}
+                  placeholder={t('fieldContentPlaceholder', locale)}
+                  aria-label={t('fieldContent', locale)}
+                  className={`w-full h-full min-h-[300px] bg-transparent text-[#ECEFF4] placeholder-[#525A66] leading-7 outline-none resize-none ${
+                    mono ? 'font-mono text-[13.5px]' : 'font-sans text-[15px]'
+                  }`}
+                />
+              </div>
+            )}
+            {showPreview && (
+              <div className="min-h-[240px] lg:min-h-0 h-full overflow-y-auto px-5 lg:px-8 py-5 bg-[#1A1D21]">
+                <PromptPreview content={content} locale={locale} />
+              </div>
             )}
           </div>
         </section>
 
         {/* Right Parameters Sidebar */}
-        <aside className="lg:col-span-4 xl:col-span-3 border-t lg:border-t-0 lg:border-l border-[#343942] bg-[#1E2126] p-5 lg:p-6 flex flex-col gap-6 lg:overflow-y-auto">
+        <aside className="lg:col-span-3 xl:col-span-3 border-t lg:border-t-0 lg:border-l border-[#343942] bg-[#1E2126] p-5 flex flex-col gap-6 lg:overflow-y-auto">
           <div className="space-y-4">
             <h3 className="text-xs font-semibold text-[#9AA3AE]">
               {t('editorSectionSettings', locale)}
             </h3>
 
-            {/* Category 2x3 Button Grid */}
             <div>
               <div className="text-xs font-semibold text-[#D8DEE9] mb-2">
                 {t('fieldCategory', locale)}
@@ -579,7 +782,7 @@ export function PromptFormModal({
                       type="button"
                       onClick={() => setCategory(cat)}
                       aria-pressed={active}
-                      className={`h-9 px-3 text-xs font-medium rounded-[2px] border text-left transition-colors cursor-pointer truncate ${
+                      className={`h-9 px-2.5 text-xs font-medium rounded-[2px] border text-left transition-colors cursor-pointer truncate ${
                         active
                           ? 'bg-[#E08E26] border-[#E08E26] text-[#181A1D] font-semibold'
                           : 'bg-[#24282E] border-[#343942] text-[#D8DEE9] hover:border-[#E08E26]'
@@ -592,7 +795,6 @@ export function PromptFormModal({
               </div>
             </div>
 
-            {/* Priority 3-way Segmented Control */}
             <div>
               <div className="text-xs font-semibold text-[#D8DEE9] mb-2">
                 {t('fieldPriority', locale)}
@@ -669,7 +871,7 @@ export function PromptFormModal({
             </div>
           </div>
 
-          {/* Draft Autosave Info */}
+          {/* Draft Info */}
           {!editingPrompt && hasDraft && (
             <div className="pt-5 border-t border-[#343942] flex items-center justify-between gap-2">
               <span className="text-xs text-[#3DA86D]">{t('editorDraftSaved', locale)}</span>
@@ -685,10 +887,34 @@ export function PromptFormModal({
           )}
 
           {/* Keyboard Shortcuts */}
-          <div className="pt-5 border-t border-[#343942] space-y-2.5 text-xs text-[#9AA3AE] mt-auto">
+          <div className="pt-5 border-t border-[#343942] space-y-2 text-xs text-[#9AA3AE] mt-auto">
             <h3 className="font-semibold text-[#9AA3AE] mb-2">
               {t('editorShortcutsTitle', locale)}
             </h3>
+            <div className="flex items-center justify-between gap-2">
+              <span>{t('editorToolBold', locale).replace(/\s*\(.+\)$/, '')}</span>
+              <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
+                Ctrl+B
+              </kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span>{t('editorToolItalic', locale).replace(/\s*\(.+\)$/, '')}</span>
+              <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
+                Ctrl+I
+              </kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span>{t('editorToolInlineCode', locale).replace(/\s*\(.+\)$/, '')}</span>
+              <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
+                Ctrl+E
+              </kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span>{t('editorToolLink', locale).replace(/\s*\(.+\)$/, '')}</span>
+              <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
+                Ctrl+K
+              </kbd>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <span>{t('editorShortcutSave', locale)}</span>
               <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
@@ -699,12 +925,6 @@ export function PromptFormModal({
               <span>{t('editorShortcutClose', locale)}</span>
               <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
                 Esc
-              </kbd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span>{t('editorShortcutIndent', locale)}</span>
-              <kbd className="px-1.5 py-0.5 bg-[#24282E] border border-[#343942] rounded-[2px] font-mono text-[11px] text-[#ECEFF4]">
-                Tab
               </kbd>
             </div>
           </div>

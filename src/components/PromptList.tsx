@@ -17,6 +17,7 @@ import {
   type UserProfile,
 } from '../types';
 import { formatDateTime, getCategoryKey, getPriorityKey } from '../utils';
+import { PromptPreview } from './PromptPreview';
 
 interface PromptListProps {
   locale: Locale;
@@ -347,13 +348,14 @@ export function PromptList({
                     </div>
 
                     {/* Body */}
-                    <p
-                      className={`text-sm leading-relaxed whitespace-pre-wrap break-words mb-3 max-w-3xl ${
-                        isDone ? 'text-[#7D8794]' : 'text-[#D8DEE9]'
-                      }`}
-                    >
-                      {prompt.content}
-                    </p>
+                    <div className="mb-3">
+                      <PromptPreview
+                        content={prompt.content}
+                        locale={locale}
+                        compact
+                        muted={isDone}
+                      />
+                    </div>
 
                     {/* Clean Unboxed Metadata */}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#9AA3AE]">
