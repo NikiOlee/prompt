@@ -1,0 +1,229 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Bootstrapped Chief (Admin) verified email check
+    function isChiefEmail() {
+      return isVerified() && request.auth.token.email == 'nikitakorch08@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isChief() {
+      return isChiefEmail() || (
+        isVerified() &&
+        exists(userDocPath(request.auth.uid)) &&
+        get(userDocPath(request.auth.uid)).data.role == 'chief'
+      );
+    }
+
+    function isPrompter() {
+      return isVerified() &&
+        exists(userDocPath(request.auth.uid)) &&
+        get(userDocPath(request.auth.uid)).data.role == 'prompter';
+    }
+
+    // Entity validators (mirroring firebase-blueprint.json verbatim)
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        data.role in ['member', 'prompter', 'chief'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrompt(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'title', 'content',
+          'category', 'priority', 'status', 'chiefNote',
+          'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'authorId', 'authorName', 'title', 'content',
+          'category', 'priority', 'status', 'chiefNote',
+          'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() >= 5 && data.content.size() <= 2000 &&
+        data.category in ['gameplay', 'ui', 'audio', 'balance', 'l10n', 'other'] &&
+        data.priority in ['low', 'normal', 'urgent'] &&
+        data.status in ['pending', 'done'] &&
+        data.chiefNote is string && data.chiefNote.size() <= 500 &&
+        (data.completedAt == null || data.completedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // /users/{userId} — Non-PII profiles and RBAC role assignment
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isChief());
+      allow list: if isChief();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'member' || (isChiefEmail() && incoming().role == 'chief'));
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates own display name
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ) ||
+          // Action 2: Chief promotes/demotes another user between member and prompter
+          (
+            isChief() &&
+            userId != request.auth.uid &&
+            existing().role != 'chief' &&
+            incoming().role in ['member', 'prompter'] &&
+            incoming().displayName == existing().displayName &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isChief() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // /user_private/{userId} — Isolated PII (account email)
+    match /user_private/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isChief());
+      allow list: if isChief();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // /prompts/{promptId} — Shared prompt task queue
+    match /prompts/{promptId} {
+      allow get: if isVerified() &&
+        isValidId(promptId) &&
+        (isChief() || existing().authorId == request.auth.uid);
+
+      allow list: if isVerified() &&
+        (isChief() || existing().authorId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(promptId) &&
+        isValidPrompt(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().chiefNote == '' &&
+        incoming().completedAt == null &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isChief() || isPrompter());
+
+      allow update: if isVerified() &&
+        isValidId(promptId) &&
+        isValidPrompt(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Chief updates status/checkmark, note, or prompt details
+          (
+            isChief() &&
+            (
+              (incoming().status == 'done' && incoming().completedAt == request.time && existing().status == 'pending') ||
+              (incoming().status == 'done' && incoming().completedAt == existing().completedAt && existing().status == 'done') ||
+              (incoming().status == 'pending' && incoming().completedAt == null)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedAt', 'chiefNote', 'priority',
+              'category', 'title', 'content', 'authorName', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Assigned prompter edits own pending prompt (locked once done)
+          (
+            isPrompter() &&
+            existing().authorId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'pending' &&
+            incoming().chiefNote == existing().chiefNote &&
+            incoming().completedAt == existing().completedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'content', 'category', 'priority', 'authorName', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(promptId) && (
+          isChief() ||
+          (isPrompter() && existing().authorId == request.auth.uid && existing().status == 'pending')
+        );
+    }
+  }
+}

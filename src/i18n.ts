@@ -1,0 +1,223 @@
+import type { Locale } from './types';
+
+export const DICTIONARY = {
+  appName: { ru: 'Iron&Sly Prompt Desk', en: 'Iron&Sly Prompt Desk' },
+  appSubtitle: {
+    ru: 'Очередь промптов и управление ролями команды',
+    en: 'Prompt queue and team role management',
+  },
+  navQueue: { ru: 'Очередь', en: 'Queue' },
+  navTeam: { ru: 'Команда', en: 'Team' },
+  navProfile: { ru: 'Профиль', en: 'Profile' },
+  actionSignIn: { ru: 'Войти через Google', en: 'Sign in with Google' },
+  actionSignOut: { ru: 'Выйти', en: 'Sign out' },
+  actionNewPrompt: { ru: 'Новый промпт', en: 'New prompt' },
+  actionSubmit: { ru: 'Отправить', en: 'Submit' },
+  actionSave: { ru: 'Сохранить', en: 'Save' },
+  actionCancel: { ru: 'Отмена', en: 'Cancel' },
+  actionEdit: { ru: 'Изменить', en: 'Edit' },
+  actionDelete: { ru: 'Удалить', en: 'Delete' },
+  actionConfirmDelete: { ru: 'Подтвердить удаление', en: 'Confirm delete' },
+  actionMarkDone: { ru: 'Отметить выполненным', en: 'Mark as done' },
+  actionReopen: { ru: 'Вернуть в очередь', en: 'Reopen task' },
+  actionPromote: { ru: 'Назначить промптером', en: 'Assign as prompter' },
+  actionDemote: { ru: 'Снять роль', en: 'Revoke role' },
+  actionSaveNote: { ru: 'Сохранить заметку', en: 'Save note' },
+  actionAddNote: { ru: 'Заметка', en: 'Note' },
+  actionRetry: { ru: 'Повторить', en: 'Retry' },
+  actionClearFilters: { ru: 'Сбросить фильтры', en: 'Clear filters' },
+  langToggle: { ru: 'EN', en: 'RU' },
+  langLabel: { ru: 'Сменить язык на английский', en: 'Switch language to Russian' },
+
+  authTitle: { ru: 'Вход в рабочее пространство', en: 'Workspace sign-in' },
+  authLead: {
+    ru: 'Создайте профиль в один клик через Google, выберите имя для отображения в команде и работайте с очередью промптов.',
+    en: 'Create a profile in one click with Google, choose your team display name, and collaborate on the prompt queue.',
+  },
+  authPointChief: {
+    ru: 'Главный видит все входящие промпты, назначает промптеров и отмечает выполненные задачи галочкой.',
+    en: 'The Chief reviews all incoming prompts, assigns prompters, and checks off completed items.',
+  },
+  authPointPrompter: {
+    ru: 'Назначенные промптеры отправляют задачи в очередь и отслеживают статус выполнения в реальном времени.',
+    en: 'Assigned prompters submit tasks to the queue and track completion status in real time.',
+  },
+  authErrorPopup: {
+    ru: 'Окно входа было закрыто до завершения авторизации.',
+    en: 'The sign-in window was closed before authentication finished.',
+  },
+  authErrorGeneric: {
+    ru: 'Не удалось выполнить вход. Попробуйте ещё раз.',
+    en: 'Sign-in failed. Please try again.',
+  },
+  authLoading: { ru: 'Проверка сессии...', en: 'Checking session...' },
+  authSigningIn: { ru: 'Вход...', en: 'Signing in...' },
+
+  onboardingTitle: { ru: 'Выберите имя в команде', en: 'Choose your display name' },
+  onboardingDesc: {
+    ru: 'Это имя будет отображаться рядом с вашими промптами и в списке участников.',
+    en: 'This name appears next to your prompts and in the team roster.',
+  },
+  fieldDisplayName: { ru: 'Имя (позывной)', en: 'Display name' },
+  fieldDisplayNamePlaceholder: { ru: 'Например: NikiOlee', en: 'e.g. NikiOlee' },
+  fieldDisplayNameHint: { ru: 'От 2 до 40 символов', en: '2 to 40 characters' },
+  validationDisplayName: {
+    ru: 'Введите имя длиной от 2 до 40 символов.',
+    en: 'Enter a name between 2 and 40 characters.',
+  },
+  actionCompleteSetup: { ru: 'Продолжить', en: 'Continue' },
+
+  roleChief: { ru: 'Главный', en: 'Chief' },
+  rolePrompter: { ru: 'Промптер', en: 'Prompter' },
+  roleMember: { ru: 'Участник', en: 'Member' },
+
+  statusPending: { ru: 'В очереди', en: 'Pending' },
+  statusDone: { ru: 'Выполнено', en: 'Done' },
+
+  filterAll: { ru: 'Все', en: 'All' },
+  filterPending: { ru: 'В очереди', en: 'Pending' },
+  filterDone: { ru: 'Выполнено', en: 'Done' },
+  searchPlaceholder: { ru: 'Поиск по заголовку или тексту...', en: 'Search title or prompt text...' },
+  filterAuthorAll: { ru: 'Все авторы', en: 'All authors' },
+
+  statTotal: { ru: 'Всего промптов', en: 'Total prompts' },
+  statPending: { ru: 'В очереди', en: 'Pending' },
+  statDone: { ru: 'Выполнено', en: 'Completed' },
+  statPrompters: { ru: 'Промптеров', en: 'Prompters' },
+
+  queueHeadingChief: { ru: 'Очередь промптов', en: 'Prompt queue' },
+  queueHeadingPrompter: { ru: 'Мои промпты', en: 'My prompts' },
+  queueSubChief: {
+    ru: 'Отмечайте галочкой выполненные задачи и оставляйте короткие заметки авторам.',
+    en: 'Check off completed tasks and leave short notes for authors.',
+  },
+  queueSubPrompter: {
+    ru: 'Отправляйте промпты Главному и следите за отметкой выполнения.',
+    en: 'Submit prompts to the Chief and track their completion status.',
+  },
+
+  emptyQueueTitle: { ru: 'Очередь пуста', en: 'Queue is empty' },
+  emptyQueueDescChief: {
+    ru: 'Назначьте промптеров во вкладке «Команда» или добавьте первый промпт самостоятельно.',
+    en: 'Assign prompters in the Team tab or add your first prompt directly.',
+  },
+  emptyQueueDescPrompter: {
+    ru: 'Отправьте первый промпт Главному, чтобы он появился здесь.',
+    en: 'Submit your first prompt to the Chief to see it listed here.',
+  },
+  emptyFilterTitle: { ru: 'Ничего не найдено', en: 'No matching prompts' },
+  emptyFilterDesc: {
+    ru: 'Измените поисковый запрос или сбросьте активные фильтры.',
+    en: 'Adjust your search query or clear active filters.',
+  },
+
+  memberWaitTitle: { ru: 'Ожидается назначение роли', en: 'Awaiting role assignment' },
+  memberWaitDesc: {
+    ru: 'Ваш аккаунт создан. Чтобы отправлять промпты, попросите Главного назначить вам роль «Промптер» во вкладке «Команда».',
+    en: 'Your account is active. To submit prompts, ask the Chief to assign you the Prompter role in the Team tab.',
+  },
+  memberCurrentName: { ru: 'Текущее имя', en: 'Current name' },
+  memberCurrentRole: { ru: 'Текущая роль', en: 'Current role' },
+
+  formCreateTitle: { ru: 'Новый промпт', en: 'New prompt' },
+  formEditTitle: { ru: 'Редактирование промпта', en: 'Edit prompt' },
+  fieldTitle: { ru: 'Заголовок', en: 'Title' },
+  fieldTitlePlaceholder: {
+    ru: 'Короткая суть задачи',
+    en: 'Brief summary of the task',
+  },
+  fieldContent: { ru: 'Текст промпта', en: 'Prompt text' },
+  fieldContentPlaceholder: {
+    ru: 'Опишите задачу подробно: что нужно сделать, какой результат ожидается...',
+    en: 'Describe the request clearly: what needs to be done and expected outcome...',
+  },
+  fieldCategory: { ru: 'Раздел', en: 'Category' },
+  fieldPriority: { ru: 'Приоритет', en: 'Priority' },
+  fieldChiefNote: { ru: 'Заметка Главного', en: 'Chief note' },
+  fieldChiefNotePlaceholder: {
+    ru: 'Например: готово в версии v0.1.1 или нужно уточнение...',
+    en: 'e.g. shipped in v0.1.1 or needs clarification...',
+  },
+  validationTitle: {
+    ru: 'Заголовок должен быть от 2 до 120 символов.',
+    en: 'Title must be between 2 and 120 characters.',
+  },
+  validationContent: {
+    ru: 'Текст промпта должен быть от 5 до 2000 символов.',
+    en: 'Prompt text must be between 5 and 2000 characters.',
+  },
+  validationNote: {
+    ru: 'Заметка не должна превышать 500 символов.',
+    en: 'Note cannot exceed 500 characters.',
+  },
+
+  catGameplay: { ru: 'Геймплей', en: 'Gameplay' },
+  catUi: { ru: 'UI / UX', en: 'UI / UX' },
+  catAudio: { ru: 'Звук', en: 'Audio' },
+  catBalance: { ru: 'Баланс', en: 'Balance' },
+  catL10n: { ru: 'Локализация', en: 'Localization' },
+  catOther: { ru: 'Другое', en: 'Other' },
+
+  prioLow: { ru: 'Низкий', en: 'Low' },
+  prioNormal: { ru: 'Обычный', en: 'Normal' },
+  prioUrgent: { ru: 'Срочный', en: 'Urgent' },
+
+  teamHeading: { ru: 'Управление командой', en: 'Team management' },
+  teamSub: {
+    ru: 'Назначайте роль «Промптер» участникам, чтобы они могли отправлять вам промпты. Роль можно отозвать в любой момент.',
+    en: 'Assign the Prompter role to members so they can submit prompts. You can revoke access at any time.',
+  },
+  teamColUser: { ru: 'Участник', en: 'Member' },
+  teamColAccount: { ru: 'Аккаунт', en: 'Account' },
+  teamColRole: { ru: 'Роль', en: 'Role' },
+  teamColJoined: { ru: 'Создан', en: 'Joined' },
+  teamColAction: { ru: 'Действие', en: 'Action' },
+  teamEmpty: {
+    ru: 'Пока нет других участников. Когда пользователи войдут в систему, они появятся здесь.',
+    en: 'No other members yet. Users will appear here after signing in.',
+  },
+  teamSelfLabel: { ru: 'Это вы', en: 'You' },
+  teamEmailHidden: { ru: 'Скрыто', en: 'Hidden' },
+
+  profileHeading: { ru: 'Профиль', en: 'Profile' },
+  profileSub: {
+    ru: 'Управляйте своим отображаемым именем в команде.',
+    en: 'Manage your display name across the team.',
+  },
+  profileSaved: { ru: 'Имя обновлено', en: 'Display name updated' },
+  profileEmailLabel: { ru: 'Почта аккаунта', en: 'Account email' },
+
+  labelLockedDone: {
+    ru: 'Закрыто после выполнения',
+    en: 'Locked after completion',
+  },
+  labelAuthor: { ru: 'Автор', en: 'Author' },
+  labelDoneAt: { ru: 'Закрыто', en: 'Completed' },
+  labelChiefNotePrefix: { ru: 'Ответ Главного', en: 'Chief reply' },
+
+  toastPromptCreated: { ru: 'Промпт отправлен в очередь', en: 'Prompt sent to queue' },
+  toastPromptUpdated: { ru: 'Промпт обновлён', en: 'Prompt updated' },
+  toastPromptDeleted: { ru: 'Промпт удалён', en: 'Prompt deleted' },
+  toastPromptDone: { ru: 'Отмечено как выполненное', en: 'Marked as done' },
+  toastPromptReopened: { ru: 'Возвращено в очередь', en: 'Reopened to queue' },
+  toastNoteSaved: { ru: 'Заметка сохранена', en: 'Note saved' },
+  toastRolePrompter: { ru: 'Назначена роль «Промптер»', en: 'Assigned Prompter role' },
+  toastRoleMember: { ru: 'Роль «Промптер» снята', en: 'Prompter role revoked' },
+
+  errorTitle: { ru: 'Произошла ошибка', en: 'Something went wrong' },
+  errorSaveFailed: {
+    ru: 'Не удалось сохранить изменения. Проверьте соединение и права доступа.',
+    en: 'Failed to save changes. Check your connection and permissions.',
+  },
+  errorBoundaryDesc: {
+    ru: 'Произошёл сбой интерфейса. Попробуйте перезагрузить страницу.',
+    en: 'The interface encountered an unexpected error. Try reloading the page.',
+  },
+  actionReload: { ru: 'Перезагрузить', en: 'Reload' },
+} as const;
+
+export type DictKey = keyof typeof DICTIONARY;
+
+export function t(key: DictKey, locale: Locale): string {
+  return DICTIONARY[key][locale];
+}
