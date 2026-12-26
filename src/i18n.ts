@@ -214,6 +214,43 @@ export const DICTIONARY = {
     en: 'The interface encountered an unexpected error. Try reloading the page.',
   },
   actionReload: { ru: 'Перезагрузить', en: 'Reload' },
+
+  // Full-screen editor
+  editorModeWrite: { ru: 'Редактор', en: 'Write' },
+  editorModePreview: { ru: 'Предпросмотр', en: 'Preview' },
+  editorToolHeading: { ru: 'Секция', en: 'Section' },
+  editorToolBullet: { ru: 'Список', en: 'List' },
+  editorToolNumbered: { ru: 'Шаги', en: 'Steps' },
+  editorToolCode: { ru: 'Код', en: 'Code' },
+  editorToolTemplate: { ru: 'Шаблон задачи', en: 'Task template' },
+  editorToolMono: { ru: 'Моноширинный шрифт', en: 'Monospace font' },
+  editorToolCopy: { ru: 'Копировать', en: 'Copy' },
+  editorToolCopied: { ru: 'Скопировано', en: 'Copied' },
+  editorStatsWords: { ru: 'слов', en: 'words' },
+  editorStatsChars: { ru: 'симв.', en: 'chars' },
+  editorLimitTitle: { ru: 'Лимит заголовка', en: 'Title length' },
+  editorLimitContent: { ru: 'Лимит текста', en: 'Body length' },
+  editorShortcutsTitle: { ru: 'Горячие клавиши', en: 'Shortcuts' },
+  editorShortcutSave: { ru: 'Отправить / сохранить', en: 'Submit / save' },
+  editorShortcutClose: { ru: 'Закрыть редактор', en: 'Close editor' },
+  editorShortcutIndent: { ru: 'Отступ в тексте', en: 'Indent text' },
+  editorDraftSaved: { ru: 'Черновик сохранён локально', en: 'Draft saved locally' },
+  editorDraftClear: { ru: 'Очистить черновик', en: 'Clear draft' },
+  editorPreviewEmpty: {
+    ru: 'Введите текст промпта, чтобы увидеть предпросмотр.',
+    en: 'Start typing prompt text to see the preview.',
+  },
+  editorTemplateText: {
+    ru: '## Цель\nКоротко опишите, что нужно сделать или исправить.\n\n## Детали\n- Где именно в игре или интерфейсе\n- Как должно работать после изменений\n\n## Ожидаемый результат\n1. Чёткий критерий проверки 1\n2. Чёткий критерий проверки 2\n',
+    en: '## Goal\nBriefly describe what needs to be built or fixed.\n\n## Details\n- Exact area of the game or interface\n- Expected behavior after the change\n\n## Acceptance Criteria\n1. Clear check item 1\n2. Clear check item 2\n',
+  },
+  editorTemplateDefaultTitle: {
+    ru: 'Новая задача Iron&Sly',
+    en: 'New Iron&Sly task',
+  },
+  editorCloseTitle: { ru: 'Закрыть (Esc)', en: 'Close (Esc)' },
+  editorSectionSettings: { ru: 'Параметры задачи', en: 'Task settings' },
+  editorSectionCounters: { ru: 'Объём', en: 'Length' },
 } as const;
 
 export type DictKey = keyof typeof DICTIONARY;

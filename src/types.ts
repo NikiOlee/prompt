@@ -45,7 +45,7 @@ export interface PromptTask {
   updatedAt: Timestamp | null;
 }
 
-export const APP_VERSION = 'v0.1.2';
+export const APP_VERSION = 'v0.2.0';
 export const CHIEF_EMAIL = 'nikitakorch08@gmail.com';
 
 export const LIMITS = {
