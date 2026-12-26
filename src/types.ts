@@ -43,9 +43,34 @@ export interface PromptTask {
   completedAt: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+  attachmentCount?: number;
 }
 
-export const APP_VERSION = 'v0.6.1';
+export interface PromptAttachment {
+  id: string;
+  promptId: string;
+  authorId: string;
+  name: string;
+  mimeType: 'image/webp' | 'image/jpeg' | 'image/png';
+  width: number;
+  height: number;
+  sizeBytes: number;
+  dataUrl: string;
+  createdAt: Timestamp | null;
+}
+
+export interface EditorAttachment {
+  id: string;
+  existingId?: string;
+  name: string;
+  mimeType: 'image/webp' | 'image/jpeg' | 'image/png';
+  width: number;
+  height: number;
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+export const APP_VERSION = 'v0.7.0';
 export const CHIEF_EMAIL = 'nikitakorch08@gmail.com';
 export const SYNTHETIC_EMAIL_DOMAIN = 'ironsky.local';
 
@@ -61,6 +86,9 @@ export const LIMITS = {
   CONTENT_MIN: 5,
   CONTENT_MAX: 50000,
   CHIEF_NOTE_MAX: 2000,
+  MAX_ATTACHMENTS: 5,
+  MAX_ATTACHMENT_BYTES: 600000,
+  MAX_RAW_IMAGE_BYTES: 15 * 1024 * 1024,
 } as const;
 
 export const CATEGORIES: readonly PromptCategory[] = [

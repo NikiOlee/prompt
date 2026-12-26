@@ -4,6 +4,8 @@ import {
   Check,
   Clock,
   Download,
+  Image as ImageIcon,
+  Loader2,
   Lock,
   MessageSquare,
   Pencil,
@@ -18,15 +20,18 @@ import { t } from '../i18n';
 import {
   LIMITS,
   type Locale,
+  type PromptAttachment,
   type PromptTask,
   type UserProfile,
 } from '../types';
 import {
   downloadMarkdownFile,
+  formatBytes,
   formatDateTime,
   getCategoryKey,
   getPriorityKey,
 } from '../utils';
+import { ImageLightbox, type LightboxImageItem } from './ImageLightbox';
 import { PromptPreview } from './PromptPreview';
 
 interface PromptListProps {
@@ -36,6 +41,9 @@ interface PromptListProps {
   promptersCount: number;
   loading: boolean;
   busyId: string | null;
+  attachmentsMap: Record<string, PromptAttachment[]>;
+  loadingAttachmentsId: string | null;
+  onLoadAttachments: (promptId: string) => Promise<void>;
   onOpenNew: () => void;
   onEdit: (prompt: PromptTask) => void;
   onToggleStatus: (prompt: PromptTask) => Promise<void>;
@@ -55,6 +63,9 @@ export function PromptList({
   promptersCount,
   loading,
   busyId,
+  attachmentsMap,
+  loadingAttachmentsId,
+  onLoadAttachments,
   onOpenNew,
   onEdit,
   onToggleStatus,
@@ -75,6 +86,19 @@ export function PromptList({
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [expandedImages, setExpandedImages] = useState<Record<string, boolean>>({});
+  const [lightboxState, setLightboxState] = useState<{
+    items: LightboxImageItem[];
+    index: number;
+  } | null>(null);
+
+  const toggleImages = (promptId: string) => {
+    const nextOpen = !expandedImages[promptId];
+    setExpandedImages((prev) => ({ ...prev, [promptId]: nextOpen }));
+    if (nextOpen && !attachmentsMap[promptId]) {
+      void onLoadAttachments(promptId);
+    }
+  };
 
   const stats = useMemo(() => {
     const drafts = prompts.filter((p) => p.status === 'draft').length;
@@ -549,6 +573,70 @@ export function PromptList({
                       )}
                     </div>
 
+                    {/* Lazy-loaded Image Attachments */}
+                    {(prompt.attachmentCount ?? 0) > 0 && (
+                      <div className="mt-3 space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleImages(prompt.id)}
+                          className={`h-7 px-2.5 text-xs font-medium rounded-[2px] border transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                            expandedImages[prompt.id]
+                              ? 'bg-[#24282E] border-[#E08E26] text-[#E08E26]'
+                              : 'bg-[#181A1D] border-[#343942] text-[#D8DEE9] hover:border-[#E08E26] hover:text-[#E08E26]'
+                          }`}
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {expandedImages[prompt.id]
+                              ? t('attachHideImages', locale)
+                              : `${t('attachShowImages', locale)} (${prompt.attachmentCount})`}
+                          </span>
+                        </button>
+
+                        {expandedImages[prompt.id] && (
+                          <div>
+                            {loadingAttachmentsId === prompt.id && !attachmentsMap[prompt.id] ? (
+                              <div className="inline-flex items-center gap-2 text-xs text-[#9AA3AE] py-2">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E08E26]" aria-hidden="true" />
+                                <span>{t('attachLoading', locale)}</span>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 max-w-3xl">
+                                {(attachmentsMap[prompt.id] ?? []).map((img, idx, arr) => (
+                                  <button
+                                    key={img.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setLightboxState({
+                                        items: arr,
+                                        index: idx,
+                                      })
+                                    }
+                                    className="group text-left bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] rounded-[2px] overflow-hidden transition-colors cursor-pointer"
+                                    title={img.name}
+                                  >
+                                    <div className="aspect-[4/3] bg-[#121417] overflow-hidden">
+                                      <img
+                                        src={img.dataUrl}
+                                        alt={img.name}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </div>
+                                    <div className="px-1.5 py-1 border-t border-[#343942] flex items-center justify-between gap-1 text-[10px] text-[#9AA3AE]">
+                                      <span className="truncate">{img.name}</span>
+                                      <span className="font-mono tabular-nums shrink-0 text-[#7D8794]">
+                                        {formatBytes(img.sizeBytes)}
+                                      </span>
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Existing Chief Note */}
                     {!isDraft && prompt.chiefNote && !isNoteOpen && !isRejectOpen && (
                       <div
@@ -795,6 +883,18 @@ export function PromptList({
             );
           })}
         </div>
+      )}
+
+      {lightboxState && (
+        <ImageLightbox
+          locale={locale}
+          items={lightboxState.items}
+          index={lightboxState.index}
+          onIndexChange={(nextIndex) =>
+            setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
+          }
+          onClose={() => setLightboxState(null)}
+        />
       )}
     </div>
   );

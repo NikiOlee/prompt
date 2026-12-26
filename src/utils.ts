@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { DictKey } from './i18n';
-import type { Locale, PromptCategory, PromptPriority, UserRole } from './types';
+import { LIMITS, type Locale, type PromptCategory, type PromptPriority, type UserRole } from './types';
 
 export function formatDateTime(ts: Timestamp | null | undefined, locale: Locale): string {
   if (!ts) return '—';
@@ -114,4 +114,118 @@ export function formatAccountIdentifier(email: string): string {
   return email;
 }
 
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
+export function downloadDataUrl(dataUrl: string, filename: string): void {
+  const safeName = filename.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120) || 'image';
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = safeName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export type ImageCompressErrorCode = 'invalid_type' | 'too_large' | 'failed';
+
+export class ImageCompressError extends Error {
+  code: ImageCompressErrorCode;
+  constructor(code: ImageCompressErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export interface CompressedImageResult {
+  name: string;
+  mimeType: 'image/webp' | 'image/jpeg';
+  width: number;
+  height: number;
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new ImageCompressError('failed'));
+    img.src = src;
+  });
+}
+
+export async function compressImageFile(file: File): Promise<CompressedImageResult> {
+  const lowerType = (file.type || '').toLowerCase();
+  const isAllowedByExt = /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+  if (!ALLOWED_IMAGE_TYPES.has(lowerType) && !(lowerType === '' && isAllowedByExt)) {
+    throw new ImageCompressError('invalid_type');
+  }
+  if (file.size > LIMITS.MAX_RAW_IMAGE_BYTES) {
+    throw new ImageCompressError('too_large');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
+    const natW = Math.max(1, img.naturalWidth || img.width);
+    const natH = Math.max(1, img.naturalHeight || img.height);
+
+    const maxSides = [1280, 960, 720, 560];
+    const qualities = [0.8, 0.65, 0.5];
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new ImageCompressError('failed');
+
+    const rawBaseName = (file.name || 'screenshot.png').replace(/[\\/:*?"<>|]+/g, '_');
+    const safeBase = rawBaseName.replace(/\.[^.]+$/, '') || 'screenshot';
+
+    for (const maxSide of maxSides) {
+      const scale = Math.min(1, maxSide / Math.max(natW, natH));
+      const width = Math.max(1, Math.min(4096, Math.round(natW * scale)));
+      const height = Math.max(1, Math.min(4096, Math.round(natH * scale)));
+      canvas.width = width;
+      canvas.height = height;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      for (const quality of qualities) {
+        let dataUrl = canvas.toDataURL('image/webp', quality);
+        let mimeType: 'image/webp' | 'image/jpeg' = 'image/webp';
+        let ext = 'webp';
+
+        if (!dataUrl.startsWith('data:image/webp;base64,')) {
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+          mimeType = 'image/jpeg';
+          ext = 'jpg';
+        }
+
+        if (dataUrl.length <= LIMITS.MAX_ATTACHMENT_BYTES) {
+          const finalName = `${safeBase.slice(0, 110)}.${ext}`;
+          return {
+            name: finalName,
+            mimeType,
+            width,
+            height,
+            sizeBytes: dataUrl.length,
+            dataUrl,
+          };
+        }
+      }
+    }
+
+    throw new ImageCompressError('too_large');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

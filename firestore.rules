@@ -96,7 +96,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'authorId', 'authorName', 'title', 'content',
           'category', 'priority', 'status', 'chiefNote',
-          'completedAt', 'createdAt', 'updatedAt'
+          'completedAt', 'createdAt', 'updatedAt', 'attachmentCount'
         ]) &&
         data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
         data.authorId.matches('^[a-zA-Z0-9_\\-]+$') &&
@@ -113,7 +113,30 @@ service cloud.firestore {
         data.chiefNote is string && data.chiefNote.size() <= 2000 &&
         (data.completedAt == null || data.completedAt is timestamp) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        (!('attachmentCount' in data) || (data.attachmentCount is int && data.attachmentCount >= 0 && data.attachmentCount <= 5));
+    }
+
+    function isValidAttachment(data, promptId) {
+      return data.keys().hasAll([
+          'promptId', 'authorId', 'name', 'mimeType',
+          'width', 'height', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'promptId', 'authorId', 'name', 'mimeType',
+          'width', 'height', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        data.promptId is string && data.promptId == promptId &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.mimeType in ['image/webp', 'image/jpeg', 'image/png'] &&
+        data.width is int && data.width >= 1 && data.width <= 4096 &&
+        data.height is int && data.height >= 1 && data.height <= 4096 &&
+        data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 700000 &&
+        data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 700000 &&
+        data.dataUrl.matches('^data:image/(webp|jpeg|png);base64,.*$') &&
+        data.createdAt is timestamp;
     }
 
     // /users/{userId} — Non-PII profiles and RBAC role assignment
@@ -217,7 +240,7 @@ service cloud.firestore {
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'completedAt', 'chiefNote', 'priority',
-              'category', 'title', 'content', 'authorName', 'updatedAt'
+              'category', 'title', 'content', 'authorName', 'attachmentCount', 'updatedAt'
             ])
           ) ||
           // Action 2: Author edits own draft, publishes draft -> pending, or moves pending -> draft
@@ -229,7 +252,7 @@ service cloud.firestore {
             incoming().chiefNote == existing().chiefNote &&
             incoming().completedAt == existing().completedAt &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'content', 'category', 'priority', 'authorName', 'status', 'updatedAt'
+              'title', 'content', 'category', 'priority', 'authorName', 'status', 'attachmentCount', 'updatedAt'
             ])
           )
         );
@@ -239,6 +262,53 @@ service cloud.firestore {
           (isChief() && existing().status != 'draft') ||
           ((isChief() || isPrompter()) && existing().authorId == request.auth.uid && existing().status in ['draft', 'pending'])
         );
+
+      // /prompts/{promptId}/attachments/{attachmentId} — Master-gated compressed images
+      match /attachments/{attachmentId} {
+        allow get: if isVerified() &&
+          isValidId(promptId) &&
+          isValidId(attachmentId) &&
+          exists(/databases/$(database)/documents/prompts/$(promptId)) && (
+            get(/databases/$(database)/documents/prompts/$(promptId)).data.authorId == request.auth.uid ||
+            (isChief() && get(/databases/$(database)/documents/prompts/$(promptId)).data.status != 'draft')
+          );
+
+        allow list: if isVerified() &&
+          isValidId(promptId) &&
+          exists(/databases/$(database)/documents/prompts/$(promptId)) && (
+            get(/databases/$(database)/documents/prompts/$(promptId)).data.authorId == request.auth.uid ||
+            (isChief() && get(/databases/$(database)/documents/prompts/$(promptId)).data.status != 'draft')
+          );
+
+        allow create: if isVerified() &&
+          isValidId(promptId) &&
+          isValidId(attachmentId) &&
+          isValidAttachment(incoming(), promptId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/prompts/$(promptId)) && (
+            (isChief() && get(/databases/$(database)/documents/prompts/$(promptId)).data.status != 'draft') ||
+            (
+              (isChief() || isPrompter()) &&
+              get(/databases/$(database)/documents/prompts/$(promptId)).data.authorId == request.auth.uid &&
+              get(/databases/$(database)/documents/prompts/$(promptId)).data.status in ['draft', 'pending']
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerified() &&
+          isValidId(promptId) &&
+          isValidId(attachmentId) &&
+          exists(/databases/$(database)/documents/prompts/$(promptId)) && (
+            (isChief() && get(/databases/$(database)/documents/prompts/$(promptId)).data.status != 'draft') ||
+            (
+              (isChief() || isPrompter()) &&
+              get(/databases/$(database)/documents/prompts/$(promptId)).data.authorId == request.auth.uid &&
+              get(/databases/$(database)/documents/prompts/$(promptId)).data.status in ['draft', 'pending']
+            )
+          );
+      }
     }
   }
 }

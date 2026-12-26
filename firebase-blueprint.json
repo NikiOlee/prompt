@@ -128,6 +128,10 @@
           "type": "string",
           "format": "date-time",
           "description": "Server last update timestamp."
+        },
+        "attachmentCount": {
+          "type": "integer",
+          "description": "Optional count of attached images stored in attachments subcollection (0..5)."
         }
       },
       "required": [
@@ -143,6 +147,64 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PromptAttachment": {
+      "title": "PromptAttachment",
+      "description": "Compressed image attachment stored in a prompt's subcollection.",
+      "type": "object",
+      "properties": {
+        "promptId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/webp", "image/jpeg", "image/png"]
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700000,
+          "pattern": "^data:image/(webp|jpeg|png);base64,"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "promptId",
+        "authorId",
+        "name",
+        "mimeType",
+        "width",
+        "height",
+        "sizeBytes",
+        "dataUrl",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -157,6 +219,10 @@
     "/prompts/{promptId}": {
       "schema": { "$ref": "#/entities/PromptTask" },
       "description": "Prompt queue items submitted by assigned prompters or the chief."
+    },
+    "/prompts/{promptId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/PromptAttachment" },
+      "description": "Compressed image attachments belonging to a prompt task."
     }
   }
 }

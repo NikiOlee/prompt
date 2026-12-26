@@ -37,8 +37,11 @@ import { t } from './i18n';
 import {
   APP_VERSION,
   CHIEF_EMAIL,
+  LIMITS,
   OperationType,
+  type EditorAttachment,
   type Locale,
+  type PromptAttachment,
   type PromptCategory,
   type PromptPriority,
   type PromptTask,
@@ -82,6 +85,10 @@ function WorkspaceApp() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPrompt, setEditingPrompt] = useState<PromptTask | null>(null);
+  const [editorAttachments, setEditorAttachments] = useState<EditorAttachment[]>([]);
+  const [editorAttachmentsLoading, setEditorAttachmentsLoading] = useState(false);
+  const [attachmentsMap, setAttachmentsMap] = useState<Record<string, PromptAttachment[]>>({});
+  const [loadingAttachmentsId, setLoadingAttachmentsId] = useState<string | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
   const [busyPromptId, setBusyPromptId] = useState<string | null>(null);
   const [busyMemberUid, setBusyMemberUid] = useState<string | null>(null);
@@ -119,6 +126,8 @@ function WorkspaceApp() {
         setProfile(null);
         setProfileLoaded(false);
         setPrompts([]);
+        setAttachmentsMap({});
+        setEditorAttachments([]);
         setMembers([]);
         setEmailMap({});
         setActiveTab('queue');
@@ -230,6 +239,8 @@ function WorkspaceApp() {
           completedAt: (data.completedAt as Timestamp | null) ?? null,
           createdAt: (data.createdAt as Timestamp | null) ?? null,
           updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+          attachmentCount:
+            typeof data.attachmentCount === 'number' ? data.attachmentCount : 0,
         };
       });
 
@@ -497,17 +508,115 @@ function WorkspaceApp() {
     }
   };
 
+  const fetchPromptAttachments = useCallback(
+    async (promptId: string, force = false): Promise<PromptAttachment[]> => {
+      if (!force && attachmentsMap[promptId]) {
+        return attachmentsMap[promptId];
+      }
+      setLoadingAttachmentsId(promptId);
+      const path = `prompts/${promptId}/attachments`;
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'prompts', promptId, 'attachments'), limit(LIMITS.MAX_ATTACHMENTS)),
+        );
+        const list: PromptAttachment[] = snap.docs.map((d) => {
+          const data = d.data();
+          const mimeRaw = data.mimeType;
+          const mimeType: PromptAttachment['mimeType'] =
+            mimeRaw === 'image/jpeg'
+              ? 'image/jpeg'
+              : mimeRaw === 'image/png'
+                ? 'image/png'
+                : 'image/webp';
+          return {
+            id: d.id,
+            promptId: String(data.promptId ?? promptId),
+            authorId: String(data.authorId ?? ''),
+            name: String(data.name ?? 'image'),
+            mimeType,
+            width: typeof data.width === 'number' ? data.width : 1,
+            height: typeof data.height === 'number' ? data.height : 1,
+            sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : 0,
+            dataUrl: String(data.dataUrl ?? ''),
+            createdAt: (data.createdAt as Timestamp | null) ?? null,
+          };
+        });
+        setAttachmentsMap((prev) => ({ ...prev, [promptId]: list }));
+        return list;
+      } catch (error) {
+        showToast(t('attachFailed', locale), 'error');
+        handleFirestoreError(error, OperationType.LIST, path);
+        return [];
+      } finally {
+        setLoadingAttachmentsId((prev) => (prev === promptId ? null : prev));
+      }
+    },
+    [attachmentsMap, locale, showToast],
+  );
+
+  const handleOpenEdit = useCallback(
+    (prompt: PromptTask) => {
+      setEditingPrompt(prompt);
+      setModalOpen(true);
+      if ((prompt.attachmentCount ?? 0) > 0) {
+        if (attachmentsMap[prompt.id]) {
+          setEditorAttachments(
+            attachmentsMap[prompt.id].map((a) => ({
+              id: a.id,
+              existingId: a.id,
+              name: a.name,
+              mimeType: a.mimeType,
+              width: a.width,
+              height: a.height,
+              sizeBytes: a.sizeBytes,
+              dataUrl: a.dataUrl,
+            })),
+          );
+          setEditorAttachmentsLoading(false);
+        } else {
+          setEditorAttachments([]);
+          setEditorAttachmentsLoading(true);
+          void fetchPromptAttachments(prompt.id, true)
+            .then((list) => {
+              setEditorAttachments(
+                list.map((a) => ({
+                  id: a.id,
+                  existingId: a.id,
+                  name: a.name,
+                  mimeType: a.mimeType,
+                  width: a.width,
+                  height: a.height,
+                  sizeBytes: a.sizeBytes,
+                  dataUrl: a.dataUrl,
+                })),
+              );
+            })
+            .finally(() => {
+              setEditorAttachmentsLoading(false);
+            });
+        }
+      } else {
+        setEditorAttachments([]);
+        setEditorAttachmentsLoading(false);
+      }
+    },
+    [attachmentsMap, fetchPromptAttachments],
+  );
+
   const handleSavePrompt = async (payload: {
     title: string;
     content: string;
     category: PromptCategory;
     priority: PromptPriority;
     status: 'draft' | 'pending';
+    attachments: EditorAttachment[];
   }) => {
     if (!user || !profile) return;
     setModalBusy(true);
     try {
+      const attachmentCount = payload.attachments.length;
       if (editingPrompt) {
+        const promptId = editingPrompt.id;
         const nextStatus =
           editingPrompt.status === 'done' ? 'done' : payload.status;
         const updateFields: Record<string, unknown> = {
@@ -515,6 +624,7 @@ function WorkspaceApp() {
           content: payload.content,
           category: payload.category,
           priority: payload.priority,
+          attachmentCount,
           authorName:
             editingPrompt.authorId === user.uid
               ? profile.displayName
@@ -524,7 +634,49 @@ function WorkspaceApp() {
         if (editingPrompt.authorId === user.uid && editingPrompt.status !== 'done') {
           updateFields.status = nextStatus;
         }
-        await updateDoc(doc(db, 'prompts', editingPrompt.id), updateFields);
+        await updateDoc(doc(db, 'prompts', promptId), updateFields);
+
+        // Diff attachments: delete removed, create new
+        const keptIds = new Set(
+          payload.attachments
+            .map((a) => a.existingId)
+            .filter((id): id is string => Boolean(id)),
+        );
+        const removed = editorAttachments.filter(
+          (a) => a.existingId && !keptIds.has(a.existingId),
+        );
+        for (const rem of removed) {
+          if (rem.existingId) {
+            await deleteDoc(doc(db, 'prompts', promptId, 'attachments', rem.existingId));
+          }
+        }
+        const added = payload.attachments.filter((a) => !a.existingId);
+        for (const img of added) {
+          await addDoc(collection(db, 'prompts', promptId, 'attachments'), {
+            promptId,
+            authorId: user.uid,
+            name: img.name,
+            mimeType: img.mimeType,
+            width: img.width,
+            height: img.height,
+            sizeBytes: img.sizeBytes,
+            dataUrl: img.dataUrl,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        if (removed.length > 0 || added.length > 0) {
+          if (attachmentCount === 0) {
+            setAttachmentsMap((prev) => ({ ...prev, [promptId]: [] }));
+          } else {
+            setAttachmentsMap((prev) => {
+              const next = { ...prev };
+              delete next[promptId];
+              return next;
+            });
+          }
+        }
+
         if (editingPrompt.status === 'draft' && nextStatus === 'pending') {
           showToast(t('toastDraftPublished', locale));
         } else if (nextStatus === 'draft') {
@@ -533,7 +685,7 @@ function WorkspaceApp() {
           showToast(t('toastPromptUpdated', locale));
         }
       } else {
-        await addDoc(collection(db, 'prompts'), {
+        const createdRef = await addDoc(collection(db, 'prompts'), {
           authorId: user.uid,
           authorName: profile.displayName,
           title: payload.title,
@@ -542,10 +694,24 @@ function WorkspaceApp() {
           priority: payload.priority,
           status: payload.status,
           chiefNote: '',
+          attachmentCount,
           completedAt: null,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        for (const img of payload.attachments) {
+          await addDoc(collection(db, 'prompts', createdRef.id, 'attachments'), {
+            promptId: createdRef.id,
+            authorId: user.uid,
+            name: img.name,
+            mimeType: img.mimeType,
+            width: img.width,
+            height: img.height,
+            sizeBytes: img.sizeBytes,
+            dataUrl: img.dataUrl,
+            createdAt: serverTimestamp(),
+          });
+        }
         showToast(
           payload.status === 'draft'
             ? t('toastDraftSaved', locale)
@@ -554,6 +720,7 @@ function WorkspaceApp() {
       }
       setModalOpen(false);
       setEditingPrompt(null);
+      setEditorAttachments([]);
     } catch (error) {
       showToast(t('errorSaveFailed', locale), 'error');
       handleFirestoreError(
@@ -657,7 +824,22 @@ function WorkspaceApp() {
   const handleDeletePrompt = async (prompt: PromptTask) => {
     setBusyPromptId(prompt.id);
     try {
+      // Delete subcollection attachments while parent still exists (required by security rules)
+      if ((prompt.attachmentCount ?? 0) > 0) {
+        const snap = await getDocs(
+          query(collection(db, 'prompts', prompt.id, 'attachments'), limit(LIMITS.MAX_ATTACHMENTS)),
+        );
+        for (const docSnap of snap.docs) {
+          await deleteDoc(doc(db, 'prompts', prompt.id, 'attachments', docSnap.id));
+        }
+      }
       await deleteDoc(doc(db, 'prompts', prompt.id));
+      setAttachmentsMap((prev) => {
+        if (!prev[prompt.id]) return prev;
+        const next = { ...prev };
+        delete next[prompt.id];
+        return next;
+      });
       showToast(t('toastPromptDeleted', locale));
     } catch (error) {
       showToast(t('errorSaveFailed', locale), 'error');
@@ -834,14 +1016,18 @@ function WorkspaceApp() {
               promptersCount={promptersCount}
               loading={promptsLoading}
               busyId={busyPromptId}
+              attachmentsMap={attachmentsMap}
+              loadingAttachmentsId={loadingAttachmentsId}
+              onLoadAttachments={async (promptId) => {
+                await fetchPromptAttachments(promptId);
+              }}
               onOpenNew={() => {
                 setEditingPrompt(null);
+                setEditorAttachments([]);
+                setEditorAttachmentsLoading(false);
                 setModalOpen(true);
               }}
-              onEdit={(prompt) => {
-                setEditingPrompt(prompt);
-                setModalOpen(true);
-              }}
+              onEdit={handleOpenEdit}
               onToggleStatus={handleTogglePromptStatus}
               onRejectPrompt={handleRejectPrompt}
               onPublishDraft={handlePublishDraft}
@@ -904,10 +1090,14 @@ function WorkspaceApp() {
         isOpen={modalOpen}
         currentUid={user.uid}
         editingPrompt={editingPrompt}
+        initialAttachments={editorAttachments}
+        attachmentsLoading={editorAttachmentsLoading}
         busy={modalBusy}
         onClose={() => {
           setModalOpen(false);
           setEditingPrompt(null);
+          setEditorAttachments([]);
+          setEditorAttachmentsLoading(false);
         }}
         onSave={handleSavePrompt}
       />

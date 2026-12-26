@@ -360,6 +360,41 @@ export const DICTIONARY = {
   toastDraftSaved: { ru: 'Черновик сохранён в аккаунт', en: 'Draft saved to account' },
   toastDraftMoved: { ru: 'Промпт перенесён в черновики', en: 'Moved back to drafts' },
   toastDraftPublished: { ru: 'Черновик отправлен в очередь', en: 'Draft sent to queue' },
+
+  // Image attachments
+  attachAddImage: { ru: 'Прикрепить картинку', en: 'Attach image' },
+  attachSectionTitle: { ru: 'Прикреплённые изображения', en: 'Attached images' },
+  attachHint: {
+    ru: 'До 5 картинок (PNG, JPG, WebP, GIF). Можно перетащить или вставить скриншот через Ctrl+V.',
+    en: 'Up to 5 images (PNG, JPG, WebP, GIF). Drag & drop or paste screenshots with Ctrl+V.',
+  },
+  attachShowImages: { ru: 'Показать картинки', en: 'Show images' },
+  attachHideImages: { ru: 'Скрыть картинки', en: 'Hide images' },
+  attachLoading: { ru: 'Загрузка изображений...', en: 'Loading images...' },
+  attachRemove: { ru: 'Убрать картинку', en: 'Remove image' },
+  attachProcessing: { ru: 'Сжатие...', en: 'Optimizing...' },
+  attachLimitReached: {
+    ru: 'Можно прикрепить максимум 5 картинок к одному промпту.',
+    en: 'Maximum 5 images can be attached to a single prompt.',
+  },
+  attachTooLarge: {
+    ru: 'Файл слишком большой (максимум 15 МБ до сжатия).',
+    en: 'File is too large (maximum 15 MB before compression).',
+  },
+  attachInvalidType: {
+    ru: 'Поддерживаются только изображения (PNG, JPG, WebP, GIF).',
+    en: 'Only image files (PNG, JPG, WebP, GIF) are supported.',
+  },
+  attachFailed: {
+    ru: 'Не удалось обработать изображение.',
+    en: 'Could not process image.',
+  },
+  attachDropHint: {
+    ru: 'Отпустите картинку или текстовый файл (.md, .txt, код)',
+    en: 'Drop an image or text file (.md, .txt, code)',
+  },
+  attachDownload: { ru: 'Скачать картинку', en: 'Download image' },
+  attachCloseViewer: { ru: 'Закрыть просмотр', en: 'Close viewer' },
 } as const;
 
 export type DictKey = keyof typeof DICTIONARY;

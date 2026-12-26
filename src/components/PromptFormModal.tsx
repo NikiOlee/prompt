@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
@@ -21,11 +22,13 @@ import {
   FileText,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   Link2,
   List,
   ListChecks,
   ListOrdered,
+  Loader2,
   Minus,
   PencilLine,
   Quote,
@@ -34,18 +37,28 @@ import {
   Strikethrough,
   Type,
   Upload,
+  X,
 } from 'lucide-react';
 import { t } from '../i18n';
 import {
   CATEGORIES,
   LIMITS,
   PRIORITIES,
+  type EditorAttachment,
   type Locale,
   type PromptCategory,
   type PromptPriority,
   type PromptTask,
 } from '../types';
-import { downloadMarkdownFile, getCategoryKey, getPriorityKey } from '../utils';
+import {
+  compressImageFile,
+  downloadMarkdownFile,
+  formatBytes,
+  getCategoryKey,
+  getPriorityKey,
+  ImageCompressError,
+} from '../utils';
+import { ImageLightbox } from './ImageLightbox';
 import { PromptPreview } from './PromptPreview';
 
 const DRAFT_STORAGE_KEY = 'ironsky_prompt_draft';
@@ -64,6 +77,8 @@ interface PromptFormModalProps {
   isOpen: boolean;
   currentUid: string;
   editingPrompt: PromptTask | null;
+  initialAttachments: EditorAttachment[];
+  attachmentsLoading: boolean;
   busy: boolean;
   onClose: () => void;
   onSave: (payload: {
@@ -72,6 +87,7 @@ interface PromptFormModalProps {
     category: PromptCategory;
     priority: PromptPriority;
     status: 'draft' | 'pending';
+    attachments: EditorAttachment[];
   }) => Promise<void>;
 }
 
@@ -112,6 +128,8 @@ export function PromptFormModal({
   isOpen,
   currentUid,
   editingPrompt,
+  initialAttachments,
+  attachmentsLoading,
   busy,
   onClose,
   onSave,
@@ -127,18 +145,28 @@ export function PromptFormModal({
   const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<EditorAttachment[]>([]);
+  const [processingImages, setProcessingImages] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const hydratedPromptIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hydratedPromptIdRef.current = null;
+      return;
+    }
     setMode(window.innerWidth >= 1024 ? 'split' : 'write');
     setError(null);
     setNotice(null);
     setIsDragging(false);
     setCopied(false);
+    setLightboxIndex(null);
+    setProcessingImages(false);
 
     if (editingPrompt) {
       setTitle(editingPrompt.title);
@@ -146,7 +174,11 @@ export function PromptFormModal({
       setCategory(editingPrompt.category);
       setPriority(editingPrompt.priority);
       setHasDraft(false);
+      setAttachments(initialAttachments);
+      hydratedPromptIdRef.current = attachmentsLoading ? null : editingPrompt.id;
     } else {
+      setAttachments([]);
+      hydratedPromptIdRef.current = null;
       const draft = readDraft();
       if (draft && (draft.title.trim() || draft.content.trim())) {
         setTitle(draft.title);
@@ -172,7 +204,15 @@ export function PromptFormModal({
     }, 30);
 
     return () => window.clearTimeout(focusTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, editingPrompt]);
+
+  useEffect(() => {
+    if (!isOpen || !editingPrompt || attachmentsLoading) return;
+    if (hydratedPromptIdRef.current === editingPrompt.id) return;
+    hydratedPromptIdRef.current = editingPrompt.id;
+    setAttachments(initialAttachments);
+  }, [isOpen, editingPrompt, attachmentsLoading, initialAttachments]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -207,6 +247,7 @@ export function PromptFormModal({
 
   const submitForm = useCallback(
     async (targetStatus: 'draft' | 'pending' = 'pending') => {
+      if (attachmentsLoading || processingImages) return;
       const cleanTitle = title.trim();
       const cleanContent = content.trim();
       if (targetStatus === 'draft') {
@@ -239,13 +280,26 @@ export function PromptFormModal({
         category,
         priority,
         status: targetStatus,
+        attachments,
       });
       if (!editingPrompt) {
         clearDraftStorage();
         setHasDraft(false);
       }
     },
-    [title, content, category, priority, locale, onSave, editingPrompt, mode],
+    [
+      title,
+      content,
+      category,
+      priority,
+      locale,
+      onSave,
+      editingPrompt,
+      mode,
+      attachments,
+      attachmentsLoading,
+      processingImages,
+    ],
   );
 
   const wrapSelection = useCallback(
@@ -342,6 +396,7 @@ export function PromptFormModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (lightboxIndex !== null) return;
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
         onClose();
@@ -352,7 +407,7 @@ export function PromptFormModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, busy, onClose, submitForm]);
+  }, [isOpen, busy, onClose, submitForm, lightboxIndex]);
 
   const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Tab') {
@@ -425,6 +480,91 @@ export function PromptFormModal({
     titleInputRef.current?.focus();
   };
 
+  const addImageFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      const available = LIMITS.MAX_ATTACHMENTS - attachments.length;
+      if (available <= 0) {
+        setError(t('attachLimitReached', locale));
+        return;
+      }
+
+      const toProcess = files.slice(0, available);
+      const hitLimit = files.length > available;
+      setProcessingImages(true);
+      setError(null);
+
+      const added: EditorAttachment[] = [];
+      let lastError: string | null = null;
+
+      for (const file of toProcess) {
+        try {
+          const result = await compressImageFile(file);
+          added.push({
+            id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            name: result.name,
+            mimeType: result.mimeType,
+            width: result.width,
+            height: result.height,
+            sizeBytes: result.sizeBytes,
+            dataUrl: result.dataUrl,
+          });
+        } catch (err) {
+          if (err instanceof ImageCompressError) {
+            if (err.code === 'too_large') lastError = t('attachTooLarge', locale);
+            else if (err.code === 'invalid_type') lastError = t('attachInvalidType', locale);
+            else lastError = t('attachFailed', locale);
+          } else {
+            lastError = t('attachFailed', locale);
+          }
+        }
+      }
+
+      if (added.length > 0) {
+        setAttachments((prev) => [...prev, ...added].slice(0, LIMITS.MAX_ATTACHMENTS));
+      }
+      if (lastError) {
+        setError(lastError);
+      } else if (hitLimit) {
+        setError(t('attachLimitReached', locale));
+      }
+      setProcessingImages(false);
+    },
+    [attachments.length, locale],
+  );
+
+  const handleRemoveAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
+    setLightboxIndex(null);
+  };
+
+  const handlePaste = useCallback(
+    (e: ClipboardEvent<HTMLDivElement>) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            const ext = item.type.split('/')[1] || 'png';
+            const named =
+              file.name && file.name !== 'image.png'
+                ? file
+                : new File([file], `screenshot-${Date.now()}.${ext}`, { type: file.type });
+            imageFiles.push(named);
+          }
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        void addImageFiles(imageFiles);
+      }
+    },
+    [addImageFiles],
+  );
+
   const loadTextFile = useCallback(
     async (file: File) => {
       try {
@@ -493,12 +633,15 @@ export function PromptFormModal({
   const toolBtnClass =
     'h-7 w-7 text-[#9AA3AE] hover:text-[#ECEFF4] hover:bg-[#282D34] rounded-[2px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0';
 
+  const isLockedBusy = busy || attachmentsLoading || processingImages;
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#181A1D] text-[#ECEFF4] flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-labelledby="editor-header-title"
+      onPaste={handlePaste}
     >
       {/* Top Full-Screen Editor Bar */}
       <header className="h-14 shrink-0 border-b border-[#343942] bg-[#1E2126] px-4 lg:px-6 flex items-center justify-between gap-4">
@@ -546,7 +689,7 @@ export function PromptFormModal({
             <button
               type="button"
               onClick={() => void submitForm('draft')}
-              disabled={busy}
+              disabled={isLockedBusy}
               className="h-9 px-3 bg-[#24282E] border border-[#343942] hover:border-[#E08E26] hover:text-[#E08E26] disabled:opacity-50 text-[#ECEFF4] text-xs font-semibold rounded-[2px] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
@@ -557,7 +700,7 @@ export function PromptFormModal({
           <button
             type="button"
             onClick={() => void submitForm('pending')}
-            disabled={busy}
+            disabled={isLockedBusy}
             className="h-9 px-4 bg-[#E08E26] hover:bg-[#F09D34] active:bg-[#C97C1B] disabled:opacity-50 disabled:cursor-not-allowed text-[#181A1D] text-sm font-semibold rounded-[2px] transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Send className="w-3.5 h-3.5" aria-hidden="true" />
@@ -802,6 +945,38 @@ export function PromptFormModal({
 
             <div className="flex items-center gap-1">
               <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const files = e.target.files ? Array.from(e.target.files) : [];
+                  e.target.value = '';
+                  if (files.length > 0) void addImageFiles(files);
+                }}
+              />
+              <button
+                type="button"
+                disabled={processingImages || attachments.length >= LIMITS.MAX_ATTACHMENTS}
+                onClick={() => imageInputRef.current?.click()}
+                title={t('attachAddImage', locale)}
+                aria-label={t('attachAddImage', locale)}
+                className="h-7 px-2 text-xs text-[#D8DEE9] hover:text-[#E08E26] disabled:opacity-40 hover:bg-[#282D34] rounded-[2px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                {processingImages ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E08E26]" aria-hidden="true" />
+                ) : (
+                  <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span className="hidden xl:inline">{t('attachAddImage', locale)}</span>
+                {attachments.length > 0 && (
+                  <span className="font-mono tabular-nums text-[11px] text-[#E08E26]">
+                    {attachments.length}/{LIMITS.MAX_ATTACHMENTS}
+                  </span>
+                )}
+              </button>
+              <input
                 ref={fileInputRef}
                 type="file"
                 accept=".md,.txt,.json,.ts,.tsx,.js,.jsx,.css,.html,.yml,.yaml,.csv,.sql,.py,.sh,.xml,text/*"
@@ -886,8 +1061,20 @@ export function PromptFormModal({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void loadTextFile(file);
+              const dropped = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+              if (dropped.length === 0) return;
+              const imageFiles = dropped.filter(
+                (f) =>
+                  f.type.startsWith('image/') ||
+                  /\.(png|jpe?g|webp|gif)$/i.test(f.name),
+              );
+              const otherFiles = dropped.filter((f) => !imageFiles.includes(f));
+              if (imageFiles.length > 0) {
+                void addImageFiles(imageFiles);
+              }
+              if (otherFiles[0]) {
+                void loadTextFile(otherFiles[0]);
+              }
             }}
             className={`relative flex-1 min-h-0 grid ${
               mode === 'split'
@@ -897,8 +1084,8 @@ export function PromptFormModal({
           >
             {isDragging && (
               <div className="pointer-events-none absolute inset-0 z-20 bg-[#181A1D]/90 border-2 border-dashed border-[#E08E26] flex items-center justify-center p-6">
-                <div className="text-sm font-semibold text-[#E08E26]">
-                  {t('editorDropHint', locale)}
+                <div className="text-sm font-semibold text-[#E08E26] text-center">
+                  {t('attachDropHint', locale)}
                 </div>
               </div>
             )}
@@ -1036,6 +1223,87 @@ export function PromptFormModal({
             </div>
           </div>
 
+          {/* Attached Images Section */}
+          <div className="pt-5 border-t border-[#343942] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-[#9AA3AE]">
+                {t('attachSectionTitle', locale)}
+              </h3>
+              <span className="font-mono tabular-nums text-[11px] text-[#9AA3AE]">
+                {attachments.length}/{LIMITS.MAX_ATTACHMENTS}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={processingImages || attachments.length >= LIMITS.MAX_ATTACHMENTS}
+              onClick={() => imageInputRef.current?.click()}
+              className="w-full h-9 px-3 bg-[#24282E] border border-[#343942] hover:border-[#E08E26] hover:text-[#E08E26] disabled:opacity-45 disabled:cursor-not-allowed text-[#ECEFF4] text-xs font-medium rounded-[2px] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {processingImages ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E08E26]" aria-hidden="true" />
+                  <span>{t('attachProcessing', locale)}</span>
+                </>
+              ) : (
+                <>
+                  <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('attachAddImage', locale)}</span>
+                </>
+              )}
+            </button>
+
+            <p className="text-[11px] leading-relaxed text-[#7D8794]">
+              {t('attachHint', locale)}
+            </p>
+
+            {attachmentsLoading && (
+              <div className="flex items-center gap-2 text-xs text-[#9AA3AE] py-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E08E26]" aria-hidden="true" />
+                <span>{t('attachLoading', locale)}</span>
+              </div>
+            )}
+
+            {attachments.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {attachments.map((img, idx) => (
+                  <div
+                    key={img.id}
+                    className="group relative bg-[#181A1D] border border-[#343942] hover:border-[#E08E26] rounded-[2px] overflow-hidden transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      className="block w-full aspect-[4/3] overflow-hidden cursor-pointer bg-[#121417]"
+                      title={img.name}
+                    >
+                      <img
+                        src={img.dataUrl}
+                        alt={img.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(img.id)}
+                      aria-label={t('attachRemove', locale)}
+                      title={t('attachRemove', locale)}
+                      className="absolute top-1 right-1 h-6 w-6 bg-[#181A1D]/90 border border-[#343942] hover:border-[#D9534F] hover:bg-[#D9534F] text-[#ECEFF4] hover:text-[#181A1D] rounded-[2px] inline-flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <div className="px-1.5 py-1 border-t border-[#343942] flex items-center justify-between gap-1 text-[10px] text-[#9AA3AE]">
+                      <span className="truncate">{img.name}</span>
+                      <span className="font-mono tabular-nums shrink-0 text-[#7D8794]">
+                        {formatBytes(img.sizeBytes)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Draft Info */}
           {!editingPrompt && hasDraft && (
             <div className="pt-5 border-t border-[#343942] flex items-center justify-between gap-2">
@@ -1095,6 +1363,16 @@ export function PromptFormModal({
           </div>
         </aside>
       </form>
+
+      {lightboxIndex !== null && (
+        <ImageLightbox
+          locale={locale}
+          items={attachments}
+          index={lightboxIndex}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
     </div>
   );
 }
